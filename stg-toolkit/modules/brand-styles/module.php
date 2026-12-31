@@ -86,6 +86,7 @@ class Brand_Styles_Module implements Module_Interface {
 		\add_action( 'stgtk_register_admin_tabs', array( $this, 'register_admin_tab' ) );
 		\add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 		\add_action( 'admin_post_' . Brand_Styles_Page::SAVE_ACTION, array( $this, 'handle_save_color_ramp' ) );
+		\add_action( 'admin_post_' . Brand_Styles_Page::SAVE_FONTS_ACTION, array( $this, 'handle_save_brand_fonts' ) );
 		\add_action( 'admin_post_' . Brand_Styles_Page::REVERT_ACTION, array( $this, 'handle_revert_snapshot' ) );
 	}
 
@@ -193,6 +194,81 @@ class Brand_Styles_Module implements Module_Interface {
 
 		if ( $result['ok'] ) {
 			$args['stgtk_bs_status'] = 'saved';
+		} else {
+			$args['stgtk_bs_status'] = 'error';
+			$args['stgtk_bs_error']  = $result['error'];
+		}
+
+		\wp_safe_redirect( \add_query_arg( $args, \admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	/**
+	 * Handle nonce-protected Quick Font Editor save requests.
+	 *
+	 * @return void
+	 */
+	public function handle_save_brand_fonts(): void {
+		if ( ! \current_user_can( 'manage_options' ) ) {
+			\wp_die( \esc_html__( 'You do not have permission to edit Brand Styles.', 'stg-toolkit' ) );
+		}
+
+		\check_admin_referer( Brand_Styles_Page::SAVE_FONTS_NONCE_ACTION, Brand_Styles_Page::SAVE_FONTS_NONCE_FIELD );
+
+		$heading_font = isset( $_POST['stgtk_heading_font'] )
+			? \sanitize_text_field( (string) \wp_unslash( $_POST['stgtk_heading_font'] ) )
+			: '';
+
+		$body_font = isset( $_POST['stgtk_body_font'] )
+			? \sanitize_text_field( (string) \wp_unslash( $_POST['stgtk_body_font'] ) )
+			: '';
+
+		$raw_presets = isset( $_POST['stgtk_typography_presets'] ) && \is_array( $_POST['stgtk_typography_presets'] )
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			? \wp_unslash( $_POST['stgtk_typography_presets'] )
+			: array();
+
+		$sanitized_presets = array();
+		foreach ( $raw_presets as $key => $row ) {
+			if ( ! \is_array( $row ) ) {
+				continue;
+			}
+
+			$clean_key = \sanitize_text_field( (string) $key );
+			$entry     = array(
+				'group'       => isset( $row['group'] ) ? \sanitize_key( (string) $row['group'] ) : '',
+				'index'       => isset( $row['index'] ) ? (int) $row['index'] : -1,
+				'role'        => isset( $row['role'] ) ? \sanitize_key( (string) $row['role'] ) : 'unchanged',
+				'font_family' => isset( $row['font_family'] ) ? \sanitize_text_field( (string) $row['font_family'] ) : '',
+				'font_weight' => isset( $row['font_weight'] ) ? \sanitize_text_field( (string) $row['font_weight'] ) : '',
+			);
+
+			if ( isset( $row['font_size'] ) && \is_array( $row['font_size'] ) ) {
+				$entry['font_size'] = array(
+					'size' => isset( $row['font_size']['size'] ) ? \sanitize_text_field( (string) $row['font_size']['size'] ) : '',
+					'unit' => isset( $row['font_size']['unit'] ) ? \sanitize_text_field( (string) $row['font_size']['unit'] ) : '',
+				);
+			}
+
+			$sanitized_presets[ $clean_key ] = $entry;
+		}
+
+		$result = $this->get_service()->save_typography(
+			array(
+				'heading_font' => $heading_font,
+				'body_font'    => $body_font,
+				'presets'      => $sanitized_presets,
+			)
+		);
+
+		$args = array(
+			'page' => Admin_Page::PAGE_SLUG,
+			'tab'  => self::TAB_SLUG,
+		);
+
+		if ( $result['ok'] ) {
+			$args['stgtk_bs_status']  = 'fonts_saved';
+			$args['stgtk_bs_updated'] = (int) $result['updated'];
 		} else {
 			$args['stgtk_bs_status'] = 'error';
 			$args['stgtk_bs_error']  = $result['error'];

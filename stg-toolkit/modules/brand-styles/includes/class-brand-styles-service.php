@@ -33,6 +33,61 @@ class Brand_Styles_Service {
 	private const KIT_TYPOGRAPHY_KEYS = array( 'system_typography', 'custom_typography' );
 
 	/**
+	 * Allowed role assignments for the Quick Font Editor.
+	 *
+	 * @var string[]
+	 */
+	public const TYPOGRAPHY_ROLES = array( 'heading', 'body', 'unchanged' );
+
+	/**
+	 * Allowed font weights accepted by Elementor typography presets.
+	 *
+	 * @var string[]
+	 */
+	public const FONT_WEIGHTS = array( '100', '200', '300', '400', '500', '600', '700', '800', '900', 'normal', 'bold' );
+
+	/**
+	 * Allowed CSS font-size units for Elementor typography presets.
+	 *
+	 * @var string[]
+	 */
+	public const FONT_SIZE_UNITS = array( 'px', 'em', 'rem', 'vw', 'vh', '%', 'ch' );
+
+	/**
+	 * Case-insensitive preset titles defaulting to the 'heading' role.
+	 *
+	 * @var string[]
+	 */
+	private const HEADING_PRESET_TITLES = array(
+		'h1',
+		'h2',
+		'h3',
+		'h4',
+		'h5',
+		'h6',
+		'display 1',
+		'display 2',
+		'display 3',
+		'jumbo',
+		'primary',
+		'secondary',
+	);
+
+	/**
+	 * Case-insensitive preset titles defaulting to the 'body' role.
+	 *
+	 * @var string[]
+	 */
+	private const BODY_PRESET_TITLES = array(
+		'body',
+		'compact',
+		'atom',
+		'anchor',
+		'text',
+		'accent',
+	);
+
+	/**
 	 * Kit adapter instance.
 	 *
 	 * @var Kit_Adapter_Interface
@@ -95,6 +150,287 @@ class Brand_Styles_Service {
 	 */
 	public function get_available_fonts(): array {
 		return $this->adapter->get_available_fonts();
+	}
+
+	/**
+	 * Classify a typography preset title into its smart default role.
+	 *
+	 * @param string $title Preset title from Elementor Active Kit.
+	 * @return string One of 'heading', 'body', or 'unchanged'.
+	 */
+	public function classify_typography_role( string $title ): string {
+		$normalized = \strtolower( \trim( $title ) );
+		if ( '' === $normalized ) {
+			return 'unchanged';
+		}
+
+		if ( \in_array( $normalized, self::HEADING_PRESET_TITLES, true ) ) {
+			return 'heading';
+		}
+
+		if ( \in_array( $normalized, self::BODY_PRESET_TITLES, true ) ) {
+			return 'body';
+		}
+
+		return 'unchanged';
+	}
+
+	/**
+	 * Load normalized typography presets from system_typography and custom_typography.
+	 *
+	 * @param array<string, mixed>|null $settings Optional pre-loaded Kit settings array.
+	 * @return array<int, array{group: string, index: int, _id: string, title: string, role: string, font_family: string, font_weight: string, font_size: array<string, mixed>}>
+	 */
+	public function get_typography_presets( ?array $settings = null ): array {
+		if ( null === $settings ) {
+			if ( ! $this->adapter->is_available() ) {
+				return array();
+			}
+			$settings = $this->adapter->get_kit_settings();
+		}
+
+		if ( ! \is_array( $settings ) ) {
+			return array();
+		}
+
+		$presets = array();
+
+		foreach ( self::KIT_TYPOGRAPHY_KEYS as $group ) {
+			if ( ! isset( $settings[ $group ] ) || ! \is_array( $settings[ $group ] ) ) {
+				continue;
+			}
+
+			foreach ( $settings[ $group ] as $index => $preset ) {
+				if ( ! \is_array( $preset ) ) {
+					continue;
+				}
+
+				$title = isset( $preset['title'] ) ? (string) $preset['title'] : '';
+				$id    = isset( $preset['_id'] ) ? (string) $preset['_id'] : '';
+
+				$presets[] = array(
+					'group'       => $group,
+					'index'       => (int) $index,
+					'_id'         => $id,
+					'title'       => $title,
+					'role'        => $this->classify_typography_role( $title ),
+					'font_family' => isset( $preset['typography_font_family'] ) ? (string) $preset['typography_font_family'] : '',
+					'font_weight' => isset( $preset['typography_font_weight'] ) ? (string) $preset['typography_font_weight'] : '',
+					'font_size'   => $this->normalize_font_size( $preset['typography_font_size'] ?? null ),
+				);
+			}
+		}
+
+		return $presets;
+	}
+
+	/**
+	 * Apply bulk Heading/Body font changes and optional per-preset overrides to the Active Kit.
+	 *
+	 * Preserves _id, title, and all unrelated properties. Captures a Kit Snapshot before
+	 * writing and clears Elementor's CSS cache after saving.
+	 *
+	 * @param array<string, mixed> $payload Typography save payload with heading_font, body_font, and presets.
+	 * @return array{ok: bool, error: string, updated: int, snapshot_at: string}
+	 */
+	public function save_typography( array $payload ): array {
+		if ( ! $this->adapter->is_available() ) {
+			return array(
+				'ok'          => false,
+				'error'       => 'Elementor or the Active Kit is unavailable.',
+				'updated'     => 0,
+				'snapshot_at' => '',
+			);
+		}
+
+		$settings = $this->adapter->get_kit_settings();
+		if ( ! \is_array( $settings ) ) {
+			return array(
+				'ok'          => false,
+				'error'       => 'Could not read Active Kit settings.',
+				'updated'     => 0,
+				'snapshot_at' => '',
+			);
+		}
+
+		$heading_font = isset( $payload['heading_font'] ) && \is_string( $payload['heading_font'] )
+			? \trim( $payload['heading_font'] )
+			: '';
+		$body_font    = isset( $payload['body_font'] ) && \is_string( $payload['body_font'] )
+			? \trim( $payload['body_font'] )
+			: '';
+
+		if ( \array_key_exists( 'presets', $payload ) ) {
+			if ( ! \is_array( $payload['presets'] ) || empty( $payload['presets'] ) ) {
+				return array(
+					'ok'          => false,
+					'error'       => 'No typography presets were provided to update.',
+					'updated'     => 0,
+					'snapshot_at' => '',
+				);
+			}
+			$entries = $payload['presets'];
+		} else {
+			$entries = $this->get_typography_presets( $settings );
+		}
+
+		if ( empty( $entries ) ) {
+			return array(
+				'ok'          => false,
+				'error'       => 'No typography presets found in the Active Kit.',
+				'updated'     => 0,
+				'snapshot_at' => '',
+			);
+		}
+
+		$updated_settings = $settings;
+		$updated_count    = 0;
+
+		foreach ( $entries as $key => $entry ) {
+			if ( ! \is_array( $entry ) ) {
+				continue;
+			}
+
+			$target = $this->parse_typography_entry_target( $key, $entry );
+			if ( null === $target ) {
+				continue;
+			}
+
+			$group = $target['group'];
+			$index = $target['index'];
+
+			if ( ! isset( $settings[ $group ][ $index ] ) || ! \is_array( $settings[ $group ][ $index ] ) ) {
+				continue;
+			}
+
+			$existing = $settings[ $group ][ $index ];
+			$role     = isset( $entry['role'] ) && \is_string( $entry['role'] )
+				? \strtolower( \trim( $entry['role'] ) )
+				: $this->classify_typography_role( isset( $existing['title'] ) ? (string) $existing['title'] : '' );
+
+			if ( ! \in_array( $role, self::TYPOGRAPHY_ROLES, true ) ) {
+				return array(
+					'ok'          => false,
+					'error'       => 'Invalid typography role "' . $role . '".',
+					'updated'     => 0,
+					'snapshot_at' => '',
+				);
+			}
+
+			// 'unchanged' strictly leaves the preset untouched.
+			if ( 'unchanged' === $role ) {
+				continue;
+			}
+
+			$preset_font = isset( $entry['font_family'] ) && \is_string( $entry['font_family'] )
+				? \trim( $entry['font_family'] )
+				: '';
+
+			if ( '' !== $preset_font ) {
+				$effective_font = $preset_font;
+			} elseif ( 'heading' === $role ) {
+				$effective_font = $heading_font;
+			} else {
+				$effective_font = $body_font;
+			}
+
+			$modified       = $updated_settings[ $group ][ $index ];
+			$preset_changed = false;
+
+			if ( '' !== $effective_font ) {
+				$existing_font = isset( $existing['typography_font_family'] ) ? (string) $existing['typography_font_family'] : '';
+				if ( $effective_font !== $existing_font ) {
+					$modified['typography_font_family'] = $effective_font;
+					$preset_changed                     = true;
+				}
+			}
+
+			if ( isset( $entry['font_weight'] ) && \is_string( $entry['font_weight'] ) ) {
+				$weight = \trim( $entry['font_weight'] );
+				if ( '' !== $weight ) {
+					if ( ! \in_array( $weight, self::FONT_WEIGHTS, true ) ) {
+						return array(
+							'ok'          => false,
+							'error'       => 'Invalid font weight "' . $weight . '".',
+							'updated'     => 0,
+							'snapshot_at' => '',
+						);
+					}
+					$existing_weight = isset( $existing['typography_font_weight'] ) ? (string) $existing['typography_font_weight'] : '';
+					if ( $weight !== $existing_weight ) {
+						$modified['typography_font_weight'] = $weight;
+						$preset_changed                     = true;
+					}
+				}
+			}
+
+			if ( isset( $entry['font_size'] ) && \is_array( $entry['font_size'] ) ) {
+				$existing_size = $this->normalize_font_size( $existing['typography_font_size'] ?? null );
+				$size_result   = $this->resolve_font_size_override( $entry['font_size'], $existing_size );
+				if ( ! $size_result['ok'] ) {
+					return array(
+						'ok'          => false,
+						'error'       => $size_result['error'],
+						'updated'     => 0,
+						'snapshot_at' => '',
+					);
+				}
+
+				if ( null !== $size_result['value'] ) {
+					$new_size = $size_result['value'];
+					if ( $new_size['unit'] !== $existing_size['unit'] || $new_size['size'] !== $existing_size['size'] ) {
+						$modified['typography_font_size'] = $new_size;
+						$preset_changed                   = true;
+					}
+				}
+			}
+
+			if ( $preset_changed ) {
+				if ( empty( $modified['typography_typography'] ) ) {
+					$modified['typography_typography'] = 'custom';
+				}
+				$updated_settings[ $group ][ $index ] = $modified;
+				$updated_count++;
+			}
+		}
+
+		if ( 0 === $updated_count ) {
+			return array(
+				'ok'          => false,
+				'error'       => 'No typography presets were modified. Choose a Heading or Body font (or preset override) and ensure at least one preset is assigned.',
+				'updated'     => 0,
+				'snapshot_at' => '',
+			);
+		}
+
+		$snapshot_at = \gmdate( 'c' );
+		$snapshot    = $this->build_snapshot( $settings, $snapshot_at );
+		if ( ! $this->adapter->save_snapshot( $snapshot ) ) {
+			return array(
+				'ok'          => false,
+				'error'       => 'Failed to save Kit Snapshot. Active Kit was not modified.',
+				'updated'     => 0,
+				'snapshot_at' => '',
+			);
+		}
+
+		if ( ! $this->adapter->save_kit_settings( $updated_settings ) ) {
+			return array(
+				'ok'          => false,
+				'error'       => 'Failed to save updated typography to the Active Kit.',
+				'updated'     => 0,
+				'snapshot_at' => $snapshot_at,
+			);
+		}
+
+		$this->adapter->clear_css_cache();
+
+		return array(
+			'ok'          => true,
+			'error'       => '',
+			'updated'     => $updated_count,
+			'snapshot_at' => $snapshot_at,
+		);
 	}
 
 	/**
@@ -451,6 +787,151 @@ class Brand_Styles_Service {
 				'custom_typography' => isset( $settings['custom_typography'] ) && \is_array( $settings['custom_typography'] ) ? $settings['custom_typography'] : array(),
 			),
 			'created_at' => $snapshot_at,
+		);
+	}
+
+	/**
+	 * Normalize an Elementor typography_font_size value to { unit, size, sizes }.
+	 *
+	 * @param mixed $raw_size Raw typography_font_size value from the Active Kit.
+	 * @return array<string, mixed>
+	 */
+	private function normalize_font_size( $raw_size ): array {
+		$defaults = array(
+			'unit'  => 'px',
+			'size'  => '',
+			'sizes' => array(),
+		);
+
+		if ( ! \is_array( $raw_size ) ) {
+			return $defaults;
+		}
+
+		$normalized = $raw_size;
+
+		$normalized['unit'] = isset( $raw_size['unit'] ) && \is_string( $raw_size['unit'] ) && '' !== \trim( $raw_size['unit'] )
+			? \trim( $raw_size['unit'] )
+			: 'px';
+
+		if ( ! \array_key_exists( 'size', $raw_size ) || null === $raw_size['size'] ) {
+			$normalized['size'] = '';
+		} else {
+			$normalized['size'] = $raw_size['size'];
+		}
+
+		$normalized['sizes'] = isset( $raw_size['sizes'] ) && \is_array( $raw_size['sizes'] )
+			? $raw_size['sizes']
+			: array();
+
+		return $normalized;
+	}
+
+	/**
+	 * Parse target group and index from a typography entry key or array fields.
+	 *
+	 * @param int|string           $key   Array key (optionally 'group:index').
+	 * @param array<string, mixed> $entry Entry payload array.
+	 * @return array{group: string, index: int}|null
+	 */
+	private function parse_typography_entry_target( $key, array $entry ): ?array {
+		$group = null;
+		$index = null;
+
+		if ( isset( $entry['group'] ) && \is_string( $entry['group'] ) ) {
+			$group = \trim( $entry['group'] );
+		}
+		if ( isset( $entry['index'] ) && \is_numeric( $entry['index'] ) ) {
+			$index = (int) $entry['index'];
+		}
+
+		if ( ( null === $group || null === $index ) && \is_string( $key ) ) {
+			if ( \preg_match( '/^(system_typography|custom_typography):(\d+)$/', $key, $matches ) ) {
+				if ( null === $group ) {
+					$group = $matches[1];
+				}
+				if ( null === $index ) {
+					$index = (int) $matches[2];
+				}
+			}
+		}
+
+		if ( null === $group || null === $index || $index < 0 ) {
+			return null;
+		}
+
+		if ( ! \in_array( $group, self::KIT_TYPOGRAPHY_KEYS, true ) ) {
+			return null;
+		}
+
+		return array(
+			'group' => $group,
+			'index' => $index,
+		);
+	}
+
+	/**
+	 * Validate and merge a per-preset font_size override into an existing normalized font_size.
+	 *
+	 * @param array<string, mixed> $raw_override  Override array containing optional 'size' and 'unit'.
+	 * @param array<string, mixed> $existing_size Existing normalized { unit, size, sizes } array.
+	 * @return array{ok: bool, error: string, value: array<string, mixed>|null}
+	 */
+	private function resolve_font_size_override( array $raw_override, array $existing_size ): array {
+		if ( ! \array_key_exists( 'size', $raw_override ) || null === $raw_override['size'] ) {
+			return array(
+				'ok'    => true,
+				'error' => '',
+				'value' => null,
+			);
+		}
+
+		$raw_value = \is_string( $raw_override['size'] ) ? \trim( $raw_override['size'] ) : $raw_override['size'];
+		if ( '' === $raw_value ) {
+			return array(
+				'ok'    => true,
+				'error' => '',
+				'value' => null,
+			);
+		}
+
+		if ( ! \is_numeric( $raw_value ) || (float) $raw_value < 0 ) {
+			return array(
+				'ok'    => false,
+				'error' => 'Invalid font size value "' . (string) $raw_value . '".',
+				'value' => null,
+			);
+		}
+
+		$float_val = (float) $raw_value;
+		$numeric   = ( \floor( $float_val ) === $float_val ) ? (int) $float_val : $float_val;
+
+		$unit = isset( $existing_size['unit'] ) && \is_string( $existing_size['unit'] ) && '' !== $existing_size['unit']
+			? $existing_size['unit']
+			: 'px';
+
+		if ( isset( $raw_override['unit'] ) && \is_string( $raw_override['unit'] ) && '' !== \trim( $raw_override['unit'] ) ) {
+			$candidate_unit = \strtolower( \trim( $raw_override['unit'] ) );
+			if ( ! \in_array( $candidate_unit, self::FONT_SIZE_UNITS, true ) ) {
+				return array(
+					'ok'    => false,
+					'error' => 'Invalid font size unit "' . $candidate_unit . '".',
+					'value' => null,
+				);
+			}
+			$unit = $candidate_unit;
+		}
+
+		$merged         = $existing_size;
+		$merged['unit'] = $unit;
+		$merged['size'] = $numeric;
+		if ( ! isset( $merged['sizes'] ) || ! \is_array( $merged['sizes'] ) ) {
+			$merged['sizes'] = array();
+		}
+
+		return array(
+			'ok'    => true,
+			'error' => '',
+			'value' => $merged,
 		);
 	}
 }

@@ -1,10 +1,10 @@
 /**
- * Interactive admin wiring for the STG Toolkit Brand Styles Color Ramp editor.
+ * Interactive admin wiring for the STG Toolkit Brand Styles Color Ramp and Quick Font Editor.
  */
 (function () {
 	'use strict';
 
-	document.addEventListener('DOMContentLoaded', function () {
+	function initColorRampEditor() {
 		const rampSelect = document.getElementById('stgtk-ramp-select');
 		if (rampSelect) {
 			rampSelect.addEventListener('change', function () {
@@ -222,5 +222,132 @@
 				firstInvalid.focus();
 			}
 		});
+	}
+
+	function initQuickFontEditor() {
+		const form = document.getElementById('stgtk-quick-fonts-form');
+		if (!form) {
+			return;
+		}
+
+		const headingSelect = document.getElementById('stgtk-heading-font');
+		const bodySelect = document.getElementById('stgtk-body-font');
+		const rows = Array.prototype.slice.call(form.querySelectorAll('.stgtk-font-row'));
+
+		function updateRowPreview(row) {
+			const roleSelect = row.querySelector('.stgtk-font-role-select');
+			const familyOverride = row.querySelector('.stgtk-font-family-override');
+			const weightOverride = row.querySelector('.stgtk-font-weight-override');
+			const sizeOverride = row.querySelector('.stgtk-font-size-override');
+			const unitOverride = row.querySelector('.stgtk-font-unit-override');
+			const preview = row.querySelector('.stgtk-font-preview-next');
+			const countBadge = row.querySelector('.stgtk-override-count');
+
+			if (!roleSelect || !preview) {
+				return;
+			}
+
+			const role = roleSelect.value;
+			const currentFont = (row.getAttribute('data-current-font') || '').trim();
+			const currentWeight = (row.getAttribute('data-current-weight') || '').trim();
+			const currentSize = (row.getAttribute('data-current-size') || '').trim();
+			const currentUnit = (row.getAttribute('data-current-unit') || 'px').trim();
+
+			const customFamily = familyOverride ? familyOverride.value.trim() : '';
+			const customWeight = weightOverride ? weightOverride.value.trim() : '';
+			const customSize = sizeOverride ? sizeOverride.value.trim() : '';
+			const customUnit = unitOverride ? unitOverride.value.trim() : currentUnit;
+
+			let overrideCount = 0;
+			if (customFamily !== '') {
+				overrideCount++;
+			}
+			if (customWeight !== '') {
+				overrideCount++;
+			}
+			if (customSize !== '') {
+				overrideCount++;
+			}
+
+			if (countBadge) {
+				if (overrideCount > 0) {
+					countBadge.textContent = String(overrideCount);
+					countBadge.hidden = false;
+				} else {
+					countBadge.textContent = '';
+					countBadge.hidden = true;
+				}
+			}
+
+			if (role === 'unchanged') {
+				row.classList.add('is-unchanged');
+				row.classList.remove('is-pending-change');
+				preview.textContent = '';
+				preview.setAttribute('data-preview-font', '');
+				return;
+			}
+
+			row.classList.remove('is-unchanged');
+
+			const bulkFont = role === 'heading'
+				? (headingSelect ? headingSelect.value.trim() : '')
+				: (bodySelect ? bodySelect.value.trim() : '');
+			const nextFont = customFamily !== '' ? customFamily : bulkFont;
+
+			const changes = [];
+			if (nextFont !== '' && nextFont !== currentFont) {
+				changes.push(nextFont);
+			}
+			if (customWeight !== '' && customWeight !== currentWeight) {
+				changes.push('w' + customWeight);
+			}
+			if (customSize !== '' && (customSize !== currentSize || customUnit !== currentUnit)) {
+				changes.push(customSize + customUnit);
+			}
+
+			if (changes.length > 0) {
+				row.classList.add('is-pending-change');
+				preview.textContent = '\u2192 ' + changes.join(', ');
+				preview.setAttribute('data-preview-font', nextFont !== '' ? nextFont : currentFont);
+			} else {
+				row.classList.remove('is-pending-change');
+				preview.textContent = '';
+				preview.setAttribute('data-preview-font', '');
+			}
+		}
+
+		function updateAllRows() {
+			rows.forEach(updateRowPreview);
+		}
+
+		if (headingSelect) {
+			headingSelect.addEventListener('change', updateAllRows);
+		}
+		if (bodySelect) {
+			bodySelect.addEventListener('change', updateAllRows);
+		}
+
+		rows.forEach(function (row) {
+			const controls = row.querySelectorAll(
+				'.stgtk-font-role-select, .stgtk-font-family-override, .stgtk-font-weight-override, .stgtk-font-size-override, .stgtk-font-unit-override'
+			);
+			Array.prototype.forEach.call(controls, function (control) {
+				control.addEventListener('change', function () {
+					updateRowPreview(row);
+				});
+				if (control.tagName === 'INPUT') {
+					control.addEventListener('input', function () {
+						updateRowPreview(row);
+					});
+				}
+			});
+		});
+
+		updateAllRows();
+	}
+
+	document.addEventListener('DOMContentLoaded', function () {
+		initColorRampEditor();
+		initQuickFontEditor();
 	});
 }());

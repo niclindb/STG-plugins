@@ -141,3 +141,170 @@
 	margin-bottom: 0;
 	padding-bottom: 0;
 }
+
+/* Quick Font Editor */
+.stgtk-fonts-intro {
+	margin-bottom: 16px;
+	max-width: 780px;
+}
+
+.stgtk-bulk-fonts {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 20px;
+	margin-bottom: 16px;
+	padding: 14px 16px;
+}
+
+.stgtk-bulk-font-field {
+	display: flex;
+	flex: 1 1 260px;
+	flex-direction: column;
+	gap: 6px;
+	max-width: 360px;
+}
+
+.stgtk-font-select {
+	max-width: 100%;
+	width: 100%;
+}
+
+.stgtk-fonts-table-wrap {
+	overflow-x: auto;
+}
+
+.stgtk-fonts-table {
+	border-collapse: collapse;
+}
+
+.stgtk-fonts-table th,
+.stgtk-fonts-table td {
+	vertical-align: middle;
+}
+
+.stgtk-col-preset {
+	width: 24%;
+}
+
+.stgtk-col-role {
+	width: 16%;
+}
+
+.stgtk-col-current {
+	width: 30%;
+}
+
+.stgtk-col-overrides {
+	width: 30%;
+}
+
+.stgtk-group-badge {
+	border-radius: 3px;
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.5;
+	margin-left: 4px;
+	padding: 0 6px;
+	vertical-align: middle;
+}
+
+.stgtk-group-badge.is-system {
+	background: #f0f6fc;
+	border: 1px solid #c5d9ed;
+	color: #135e96;
+}
+
+.stgtk-group-badge.is-custom {
+	background: #f6f7f7;
+	border: 1px solid #c3c4c7;
+	color: #50575e;
+}
+
+.stgtk-font-role-select {
+	max-width: 100%;
+	width: 124px;
+}
+
+.stgtk-font-meta {
+	color: #646970;
+	font-size: 12px;
+}
+
+.stgtk-font-preview-next {
+	color: #135e96;
+	font-size: 12px;
+	font-weight: 600;
+	margin-top: 2px;
+}
+
+.stgtk-font-row.is-unchanged {
+	opacity: 0.68;
+}
+
+.stgtk-font-row.is-pending-change {
+	background-color: #f0f6fc;
+}
+
+.stgtk-font-overrides summary {
+	color: #2271b1;
+	cursor: pointer;
+	font-size: 13px;
+	list-style-position: inside;
+	user-select: none;
+}
+
+.stgtk-override-count {
+	background: #2271b1;
+	border-radius: 10px;
+	color: #fff;
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 16px;
+	margin-left: 4px;
+	min-width: 16px;
+	padding: 0 5px;
+	text-align: center;
+}
+
+.stgtk-override-fields {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 8px;
+	padding: 10px;
+}
+
+.stgtk-override-label {
+	display: flex;
+	flex-direction: column;
+	font-size: 12px;
+	font-weight: 500;
+	gap: 3px;
+}
+
+.stgtk-override-label select {
+	max-width: 100%;
+	width: 100%;
+}
+
+.stgtk-size-override {
+	align-items: center;
+	display: flex;
+	gap: 6px;
+}
+
+.stgtk-size-override .stgtk-font-size-override {
+	width: 78px;
+}
+
+.stgtk-size-override .stgtk-font-unit-override {
+	width: 68px;
+}

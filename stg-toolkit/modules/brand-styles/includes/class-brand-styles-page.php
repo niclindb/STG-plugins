@@ -8,7 +8,7 @@
 namespace STG_Toolkit\Brand_Styles;
 
 /**
- * Renders the Primary Color Ramp editor, Kit Snapshot revert bar, and Ticket #5 extension slot.
+ * Renders the Primary Color Ramp editor, Quick Font Editor, and Kit Snapshot revert bar.
  */
 class Brand_Styles_Page {
 	/**
@@ -31,6 +31,27 @@ class Brand_Styles_Page {
 	 * @var string
 	 */
 	public const SAVE_NONCE_FIELD = 'stgtk_brand_styles_nonce';
+
+	/**
+	 * Admin-post action name for saving Quick Font Editor changes.
+	 *
+	 * @var string
+	 */
+	public const SAVE_FONTS_ACTION = 'stgtk_save_brand_fonts';
+
+	/**
+	 * Nonce action for saving Quick Font Editor changes.
+	 *
+	 * @var string
+	 */
+	public const SAVE_FONTS_NONCE_ACTION = 'stgtk_save_brand_fonts';
+
+	/**
+	 * Nonce field name for saving Quick Font Editor changes.
+	 *
+	 * @var string
+	 */
+	public const SAVE_FONTS_NONCE_FIELD = 'stgtk_brand_fonts_nonce';
 
 	/**
 	 * Admin-post action name for reverting to the latest Kit Snapshot.
@@ -114,8 +135,10 @@ class Brand_Styles_Page {
 
 		echo '</section>';
 
+		$this->render_font_editor_section( $settings );
+
 		/**
-		 * Extension slot for additional Brand Styles sections (e.g. Quick Font Editor).
+		 * Extension slot for additional Brand Styles sections.
 		 *
 		 * @param Brand_Styles_Service $service  Brand Styles service instance.
 		 * @param array<string, mixed> $settings Current Active Kit settings.
@@ -143,6 +166,22 @@ class Brand_Styles_Page {
 			echo '<div class="notice notice-success is-dismissible"><p>'
 				. \esc_html__( 'Color Ramp saved to the Active Kit. A Kit Snapshot was captured and Elementor CSS cache was cleared.', 'stg-toolkit' )
 				. '</p></div>';
+			return;
+		}
+
+		if ( 'fonts_saved' === $status ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$updated = isset( $_GET['stgtk_bs_updated'] ) ? (int) $_GET['stgtk_bs_updated'] : 0;
+			if ( $updated > 0 ) {
+				$message = \sprintf(
+					/* translators: %d: Number of updated typography presets. */
+					\__( 'Updated %d typography preset(s) in the Active Kit. A Kit Snapshot was captured and Elementor CSS cache was cleared.', 'stg-toolkit' ),
+					$updated
+				);
+			} else {
+				$message = \__( 'Typography saved to the Active Kit. A Kit Snapshot was captured and Elementor CSS cache was cleared.', 'stg-toolkit' );
+			}
+			echo '<div class="notice notice-success is-dismissible"><p>' . \esc_html( $message ) . '</p></div>';
 			return;
 		}
 
@@ -288,6 +327,234 @@ class Brand_Styles_Page {
 		echo '<button type="submit" class="button button-primary">' . \esc_html__( 'Save Color Ramp', 'stg-toolkit' ) . '</button>';
 		echo '</p>';
 		echo '</form>';
+	}
+
+	/**
+	 * Render the Quick Font Editor section for Active Kit typography presets.
+	 *
+	 * @param array<string, mixed> $settings Current Active Kit settings.
+	 * @return void
+	 */
+	private function render_font_editor_section( array $settings ): void {
+		$presets = $this->service->get_typography_presets( $settings );
+
+		echo '<section class="stgtk-bs-card" aria-labelledby="stgtk-quick-fonts-heading">';
+		echo '<h2 id="stgtk-quick-fonts-heading">' . \esc_html__( 'Quick Font Editor', 'stg-toolkit' ) . '</h2>';
+
+		if ( empty( $presets ) ) {
+			echo '<div class="notice notice-info inline"><p>'
+				. \esc_html__( 'No Global Typography presets were found in the Active Kit. Configure typography presets in Elementor Site Settings to edit fonts here.', 'stg-toolkit' )
+				. '</p></div>';
+			echo '</section>';
+			return;
+		}
+
+		$available_fonts = $this->service->get_available_fonts();
+		$font_groups     = $this->build_font_groups( $available_fonts, $presets );
+
+		echo '<p class="description stgtk-fonts-intro">'
+			. \esc_html__( 'Assign a bulk Heading Font and Body Font across your Active Kit typography presets. Presets marked Unchanged are left strictly untouched. Open Overrides on any row for per-preset font, weight, or size tweaks.', 'stg-toolkit' )
+			. '</p>';
+
+		echo '<form method="post" action="' . \esc_url( \admin_url( 'admin-post.php' ) ) . '" id="stgtk-quick-fonts-form">';
+		echo '<input type="hidden" name="action" value="' . \esc_attr( self::SAVE_FONTS_ACTION ) . '" />';
+		\wp_nonce_field( self::SAVE_FONTS_NONCE_ACTION, self::SAVE_FONTS_NONCE_FIELD );
+
+		echo '<div class="stgtk-bulk-fonts">';
+		echo '<div class="stgtk-bulk-font-field">';
+		echo '<label for="stgtk-heading-font"><strong>' . \esc_html__( 'Heading Font', 'stg-toolkit' ) . '</strong></label>';
+		echo '<select id="stgtk-heading-font" name="stgtk_heading_font" class="stgtk-font-select">';
+		echo '<option value="">' . \esc_html__( '— Keep current —', 'stg-toolkit' ) . '</option>';
+		$this->render_font_optgroups( $font_groups );
+		echo '</select>';
+		echo '</div>';
+
+		echo '<div class="stgtk-bulk-font-field">';
+		echo '<label for="stgtk-body-font"><strong>' . \esc_html__( 'Body Font', 'stg-toolkit' ) . '</strong></label>';
+		echo '<select id="stgtk-body-font" name="stgtk_body_font" class="stgtk-font-select">';
+		echo '<option value="">' . \esc_html__( '— Keep current —', 'stg-toolkit' ) . '</option>';
+		$this->render_font_optgroups( $font_groups );
+		echo '</select>';
+		echo '</div>';
+		echo '</div>';
+
+		echo '<div class="stgtk-fonts-table-wrap">';
+		echo '<table class="wp-list-table widefat fixed striped stgtk-fonts-table">';
+		echo '<thead><tr>';
+		echo '<th scope="col" class="stgtk-col-preset">' . \esc_html__( 'Preset', 'stg-toolkit' ) . '</th>';
+		echo '<th scope="col" class="stgtk-col-role">' . \esc_html__( 'Role', 'stg-toolkit' ) . '</th>';
+		echo '<th scope="col" class="stgtk-col-current">' . \esc_html__( 'Current Font &amp; Preview', 'stg-toolkit' ) . '</th>';
+		echo '<th scope="col" class="stgtk-col-overrides">' . \esc_html__( 'Overrides', 'stg-toolkit' ) . '</th>';
+		echo '</tr></thead>';
+		echo '<tbody>';
+
+		foreach ( $presets as $preset ) {
+			$row_key      = $preset['group'] . ':' . $preset['index'];
+			$field_prefix = 'stgtk_typography_presets[' . $row_key . ']';
+			$is_system    = 'system_typography' === $preset['group'];
+			$group_label  = $is_system ? \__( 'System', 'stg-toolkit' ) : \__( 'Custom', 'stg-toolkit' );
+			$group_class  = $is_system ? 'is-system' : 'is-custom';
+			$title_label  = '' !== \trim( $preset['title'] ) ? $preset['title'] : $preset['_id'];
+			$current_font = '' !== $preset['font_family'] ? $preset['font_family'] : \__( '(inherit)', 'stg-toolkit' );
+			$size_val     = isset( $preset['font_size']['size'] ) ? (string) $preset['font_size']['size'] : '';
+			$size_unit    = isset( $preset['font_size']['unit'] ) ? (string) $preset['font_size']['unit'] : 'px';
+			$row_class    = 'stgtk-font-row' . ( 'unchanged' === $preset['role'] ? ' is-unchanged' : '' );
+
+			$meta_parts = array();
+			if ( '' !== $preset['font_weight'] ) {
+				$meta_parts[] = $preset['font_weight'];
+			}
+			if ( '' !== $size_val ) {
+				$meta_parts[] = $size_val . $size_unit;
+			}
+
+			echo '<tr class="' . \esc_attr( $row_class ) . '" data-current-font="' . \esc_attr( $preset['font_family'] ) . '" data-current-weight="' . \esc_attr( $preset['font_weight'] ) . '" data-current-size="' . \esc_attr( $size_val ) . '" data-current-unit="' . \esc_attr( $size_unit ) . '">';
+
+			echo '<td class="stgtk-col-preset">';
+			echo '<input type="hidden" name="' . \esc_attr( $field_prefix . '[group]' ) . '" value="' . \esc_attr( $preset['group'] ) . '" />';
+			echo '<input type="hidden" name="' . \esc_attr( $field_prefix . '[index]' ) . '" value="' . \esc_attr( (string) $preset['index'] ) . '" />';
+			echo '<strong class="stgtk-preset-title">' . \esc_html( $title_label ) . '</strong> ';
+			echo '<span class="stgtk-group-badge ' . \esc_attr( $group_class ) . '">' . \esc_html( $group_label ) . '</span>';
+			echo '</td>';
+
+			echo '<td class="stgtk-col-role">';
+			echo '<label class="screen-reader-text" for="stgtk-role-' . \esc_attr( \str_replace( ':', '-', $row_key ) ) . '">'
+				. \esc_html(
+					\sprintf(
+						/* translators: %s: Preset title. */
+						\__( 'Role for %s', 'stg-toolkit' ),
+						$title_label
+					)
+				)
+				. '</label>';
+			echo '<select id="stgtk-role-' . \esc_attr( \str_replace( ':', '-', $row_key ) ) . '" name="' . \esc_attr( $field_prefix . '[role]' ) . '" class="stgtk-font-role-select">';
+			echo '<option value="heading"' . \selected( $preset['role'], 'heading', false ) . '>' . \esc_html__( 'Heading', 'stg-toolkit' ) . '</option>';
+			echo '<option value="body"' . \selected( $preset['role'], 'body', false ) . '>' . \esc_html__( 'Body', 'stg-toolkit' ) . '</option>';
+			echo '<option value="unchanged"' . \selected( $preset['role'], 'unchanged', false ) . '>' . \esc_html__( 'Unchanged', 'stg-toolkit' ) . '</option>';
+			echo '</select>';
+			echo '</td>';
+
+			echo '<td class="stgtk-col-current">';
+			echo '<span class="stgtk-font-current">' . \esc_html( $current_font ) . '</span>';
+			if ( ! empty( $meta_parts ) ) {
+				echo ' <span class="stgtk-font-meta">(' . \esc_html( \implode( ', ', $meta_parts ) ) . ')</span>';
+			}
+			echo '<div class="stgtk-font-preview-next" data-preview-font="" aria-live="polite"></div>';
+			echo '</td>';
+
+			echo '<td class="stgtk-col-overrides">';
+			echo '<details class="stgtk-font-overrides">';
+			echo '<summary>' . \esc_html__( 'Customize', 'stg-toolkit' ) . ' <span class="stgtk-override-count" hidden="hidden"></span></summary>';
+			echo '<div class="stgtk-override-fields">';
+
+			echo '<label class="stgtk-override-label">';
+			echo '<span>' . \esc_html__( 'Font Family', 'stg-toolkit' ) . '</span>';
+			echo '<select name="' . \esc_attr( $field_prefix . '[font_family]' ) . '" class="stgtk-font-family-override">';
+			echo '<option value="">' . \esc_html__( '— Use role font —', 'stg-toolkit' ) . '</option>';
+			$this->render_font_optgroups( $font_groups );
+			echo '</select>';
+			echo '</label>';
+
+			echo '<label class="stgtk-override-label">';
+			echo '<span>' . \esc_html__( 'Weight', 'stg-toolkit' ) . '</span>';
+			echo '<select name="' . \esc_attr( $field_prefix . '[font_weight]' ) . '" class="stgtk-font-weight-override">';
+			echo '<option value="">' . \esc_html__( '— Keep current —', 'stg-toolkit' ) . '</option>';
+			foreach ( Brand_Styles_Service::FONT_WEIGHTS as $weight ) {
+				echo '<option value="' . \esc_attr( $weight ) . '">' . \esc_html( $weight ) . '</option>';
+			}
+			echo '</select>';
+			echo '</label>';
+
+			echo '<label class="stgtk-override-label">';
+			echo '<span>' . \esc_html__( 'Size', 'stg-toolkit' ) . '</span>';
+			echo '<span class="stgtk-size-override">';
+			echo '<input type="number" name="' . \esc_attr( $field_prefix . '[font_size][size]' ) . '" class="small-text stgtk-font-size-override" step="any" min="0" placeholder="' . \esc_attr( '' !== $size_val ? $size_val : '16' ) . '" />';
+			echo '<select name="' . \esc_attr( $field_prefix . '[font_size][unit]' ) . '" class="stgtk-font-unit-override">';
+			foreach ( Brand_Styles_Service::FONT_SIZE_UNITS as $unit ) {
+				echo '<option value="' . \esc_attr( $unit ) . '"' . \selected( $size_unit, $unit, false ) . '>' . \esc_html( $unit ) . '</option>';
+			}
+			echo '</select>';
+			echo '</span>';
+			echo '</label>';
+
+			echo '</div>';
+			echo '</details>';
+			echo '</td>';
+
+			echo '</tr>';
+		}
+
+		echo '</tbody>';
+		echo '</table>';
+		echo '</div>';
+
+		echo '<p class="submit stgtk-save-row">';
+		echo '<button type="submit" class="button button-primary">' . \esc_html__( 'Save Typography', 'stg-toolkit' ) . '</button>';
+		echo '</p>';
+		echo '</form>';
+		echo '</section>';
+	}
+
+	/**
+	 * Build labeled font optgroups including any fonts currently referenced in the Active Kit.
+	 *
+	 * @param array<string, array<int, string>>  $available_fonts Grouped fonts from kit adapter.
+	 * @param array<int, array<string, mixed>>   $presets         Normalized typography presets.
+	 * @return array<string, array<int, string>>
+	 */
+	private function build_font_groups( array $available_fonts, array $presets ): array {
+		$google = isset( $available_fonts['google'] ) && \is_array( $available_fonts['google'] ) ? $available_fonts['google'] : array();
+		$system = isset( $available_fonts['system'] ) && \is_array( $available_fonts['system'] ) ? $available_fonts['system'] : array();
+		$custom = isset( $available_fonts['custom'] ) && \is_array( $available_fonts['custom'] ) ? $available_fonts['custom'] : array();
+
+		$known = array();
+		foreach ( \array_merge( $google, $system, $custom ) as $font ) {
+			$known[ \strtolower( \trim( (string) $font ) ) ] = true;
+		}
+
+		$active_only = array();
+		foreach ( $presets as $preset ) {
+			$family = isset( $preset['font_family'] ) ? \trim( (string) $preset['font_family'] ) : '';
+			$key    = \strtolower( $family );
+			if ( '' !== $family && ! isset( $known[ $key ] ) ) {
+				$known[ $key ] = true;
+				$active_only[] = $family;
+			}
+		}
+
+		\sort( $active_only, SORT_NATURAL | SORT_FLAG_CASE );
+
+		$groups = array();
+		if ( ! empty( $custom ) ) {
+			$groups[ \__( 'Custom Fonts', 'stg-toolkit' ) ] = $custom;
+		}
+		if ( ! empty( $google ) ) {
+			$groups[ \__( 'Google Fonts', 'stg-toolkit' ) ] = $google;
+		}
+		if ( ! empty( $system ) ) {
+			$groups[ \__( 'System Fonts', 'stg-toolkit' ) ] = $system;
+		}
+		if ( ! empty( $active_only ) ) {
+			$groups[ \__( 'In Active Kit', 'stg-toolkit' ) ] = $active_only;
+		}
+
+		return $groups;
+	}
+
+	/**
+	 * Render <optgroup> elements for grouped font selects.
+	 *
+	 * @param array<string, array<int, string>> $font_groups Labeled font lists.
+	 * @return void
+	 */
+	private function render_font_optgroups( array $font_groups ): void {
+		foreach ( $font_groups as $label => $fonts ) {
+			echo '<optgroup label="' . \esc_attr( $label ) . '">';
+			foreach ( $fonts as $font ) {
+				echo '<option value="' . \esc_attr( $font ) . '">' . \esc_html( $font ) . '</option>';
+			}
+			echo '</optgroup>';
+		}
 	}
 
 	/**
