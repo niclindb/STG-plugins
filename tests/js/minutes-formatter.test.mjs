@@ -287,3 +287,184 @@ test('formatMinutesHtml joins chronologically sorted entry lines with newline', 
 		].join('\n')
 	);
 });
+
+test('partitionItems separates missing and partial dates from valid dated items without mutating input', () => {
+	const items = [
+		Formatter.parseAttachment({ id: 1, filename: '2026-01-14-minutes.pdf', url: 'https://example.org/1.pdf' }),
+		Formatter.parseAttachment({ id: 2, filename: '2026-01.pdf', url: 'https://example.org/2.pdf' }),
+		Formatter.parseAttachment({ id: 3, filename: 'board-minutes.pdf', url: 'https://example.org/3.pdf' }),
+		Formatter.parseAttachment({ id: 4, filename: 'January-2026.pdf', url: 'https://example.org/4.pdf' }),
+		Formatter.parseAttachment({ id: 5, filename: '03-08-2025-agenda.pdf', url: 'https://example.org/5.pdf' }),
+	];
+
+	const originalIds = items.map((item) => item.id);
+	const { needsDate, dated } = Formatter.partitionItems(items);
+
+	assert.deepEqual(items.map((item) => item.id), originalIds);
+	assert.deepEqual(needsDate.map((item) => item.id), [2, 3, 4]);
+	assert.deepEqual(dated.map((item) => item.id), [1, 5]);
+	assert.deepEqual(Formatter.partitionItems(null), { needsDate: [], dated: [] });
+});
+
+test('applyManualDate parses valid YYYY-MM-DD dates immutably and rejects invalid or empty values', () => {
+	const unresolved = Formatter.parseAttachment({
+		id: 10,
+		filename: 'board-minutes.pdf',
+		url: 'https://example.org/board.pdf',
+	});
+
+	const applied = Formatter.applyManualDate(unresolved, '2026-02-18');
+	assert.notEqual(applied, unresolved);
+	assert.equal(unresolved.needsDate, true);
+	assert.equal(unresolved.year, null);
+	assert.equal(applied.year, 2026);
+	assert.equal(applied.month, 2);
+	assert.equal(applied.day, 18);
+	assert.equal(applied.needsDate, false);
+
+	// Leap day valid in 2024, invalid in 2025.
+	const leapOk = Formatter.applyManualDate(unresolved, '2024-02-29');
+	assert.equal(leapOk.needsDate, false);
+	assert.equal(leapOk.day, 29);
+
+	for (const badDate of ['2026-02-30', '2025-02-29', '', '   ', '2026-1-5', '2026/02/18', null, undefined]) {
+		const rejected = Formatter.applyManualDate(unresolved, badDate);
+		assert.notEqual(rejected, unresolved);
+		assert.equal(rejected.needsDate, true);
+		assert.equal(rejected.year, null);
+		assert.equal(rejected.month, null);
+		assert.equal(rejected.day, null);
+	}
+
+	// Clearing a previously dated item marks it needsDate again.
+	const cleared = Formatter.applyManualDate(applied, '');
+	assert.equal(cleared.needsDate, true);
+	assert.equal(cleared.year, null);
+});
+
+test('updateItemMetadata immutably updates type, trimmed label, and optional date', () => {
+	const item = Formatter.parseAttachment({
+		id: 20,
+		filename: 'special-notes.pdf',
+		url: 'https://example.org/special.pdf',
+	});
+
+	const updated = Formatter.updateItemMetadata(item, {
+		type: 'Agenda',
+		label: '  Special Meeting  ',
+		date: '2026-06-15',
+	});
+
+	assert.notEqual(updated, item);
+	assert.equal(item.type, 'Minutes');
+	assert.equal(item.label, '');
+	assert.equal(item.needsDate, true);
+
+	assert.equal(updated.type, 'Agenda');
+	assert.equal(updated.label, 'Special Meeting');
+	assert.equal(updated.year, 2026);
+	assert.equal(updated.month, 6);
+	assert.equal(updated.day, 15);
+	assert.equal(updated.needsDate, false);
+
+	const relabeled = Formatter.updateItemMetadata(updated, { label: '  Annual Meeting ' });
+	assert.equal(relabeled.label, 'Annual Meeting');
+	assert.equal(relabeled.type, 'Agenda');
+	assert.equal(relabeled.year, 2026);
+	assert.equal(relabeled.needsDate, false);
+
+	const invalidDateUpdate = Formatter.updateItemMetadata(updated, { date: '2026-02-30' });
+	assert.equal(invalidDateUpdate.needsDate, true);
+	assert.equal(invalidDateUpdate.year, null);
+});
+
+test('entering a missing date moves item out of needsDate into its exact chronological year bucket slot', () => {
+	const initial = [
+		Formatter.parseAttachment({ id: 1, filename: '2026-01-14-minutes.pdf', url: 'https://example.org/2026-01.pdf' }),
+		Formatter.parseAttachment({ id: 2, filename: '2026-12-03-minutes.pdf', url: 'https://example.org/2026-12.pdf' }),
+		Formatter.parseAttachment({ id: 3, filename: '2025-05-10-minutes.pdf', url: 'https://example.org/2025-05.pdf' }),
+		Formatter.parseAttachment({ id: 4, filename: 'board-minutes.pdf', url: 'https://example.org/2026-06.pdf' }),
+	];
+
+	const before = Formatter.partitionItems(initial);
+	assert.equal(before.needsDate.length, 1);
+	assert.equal(before.needsDate[0].id, 4);
+
+	const updatedItems = initial.map((item) => (
+		item.id === 4 ? Formatter.applyManualDate(item, '2026-06-15') : item
+	));
+
+	const after = Formatter.partitionItems(updatedItems);
+	assert.equal(after.needsDate.length, 0);
+	assert.equal(after.dated.length, 4);
+
+	const groups = Formatter.groupEntriesByYear(updatedItems);
+	assert.deepEqual(groups.map((g) => g.year), [2026, 2025]);
+	assert.equal(groups[0].entryCount, 3);
+	assert.deepEqual(
+		groups[0].entries.map((entry) => `${entry.month}-${entry.day}`),
+		['1-14', '6-15', '12-3']
+	);
+});
+
+test('meeting labels pair case/whitespace-insensitively and render accessible HTML', () => {
+	const minutes = Formatter.updateItemMetadata(
+		Formatter.parseAttachment({ id: 1, filename: '2026-01-14-minutes.pdf', url: 'https://example.org/spec-min.pdf' }),
+		{ label: '  special   meeting ' }
+	);
+	const agenda = Formatter.updateItemMetadata(
+		Formatter.parseAttachment({ id: 2, filename: '2026-01-14-agenda.pdf', url: 'https://example.org/spec-ag.pdf' }),
+		{ label: 'Special Meeting' }
+	);
+	const annual = Formatter.updateItemMetadata(
+		Formatter.parseAttachment({ id: 3, filename: '2026-01-14-annual.pdf', url: 'https://example.org/annual-min.pdf' }),
+		{ label: 'Annual Meeting' }
+	);
+
+	const entries = Formatter.pairAndSortEntries([agenda, annual, minutes]);
+	assert.equal(entries.length, 2);
+	assert.equal(entries[0].label, 'Annual Meeting');
+	assert.equal(entries[0].minutes.url, 'https://example.org/annual-min.pdf');
+	assert.equal(entries[0].agenda, null);
+
+	assert.equal(entries[1].label, 'Special Meeting');
+	assert.equal(entries[1].minutes.url, 'https://example.org/spec-min.pdf');
+	assert.equal(entries[1].agenda.url, 'https://example.org/spec-ag.pdf');
+
+	const html = Formatter.formatMinutesHtml([agenda, annual, minutes]);
+	assert.ok(html.includes('January 14 (Annual Meeting) -- '));
+	assert.ok(html.includes('aria-label="Minutes, January 14, 2026 (Annual Meeting)"'));
+	assert.ok(html.includes('January 14 (Special Meeting) -- '));
+	assert.ok(html.includes('aria-label="Minutes, January 14, 2026 (Special Meeting)"'));
+	assert.ok(html.includes('aria-label="Agenda, January 14, 2026 (Special Meeting)"'));
+	assert.ok(html.includes(' | '));
+});
+
+test('groupEntriesByYear orders years descending, entries ascending within each year, and includes accurate counts and HTML', () => {
+	const items = [
+		Formatter.parseAttachment({ id: 1, filename: '2017-11-02-minutes.pdf', url: 'https://example.org/2017-nov.pdf' }),
+		Formatter.parseAttachment({ id: 2, filename: '2026-10-08-minutes.pdf', url: 'https://example.org/2026-oct.pdf' }),
+		Formatter.parseAttachment({ id: 3, filename: '2024-08-20-minutes.pdf', url: 'https://example.org/2024-aug.pdf' }),
+		Formatter.parseAttachment({ id: 4, filename: '2024-02-05-minutes.pdf', url: 'https://example.org/2024-feb.pdf' }),
+		Formatter.parseAttachment({ id: 5, filename: '2024-02-05-agenda.pdf', url: 'https://example.org/2024-feb-ag.pdf' }),
+		Formatter.parseAttachment({ id: 6, filename: '2026-01-14-minutes.pdf', url: 'https://example.org/2026-jan.pdf' }),
+		Formatter.parseAttachment({ id: 7, filename: 'missing-date.pdf', url: 'https://example.org/missing.pdf' }),
+	];
+
+	const groups = Formatter.groupEntriesByYear(items);
+	assert.deepEqual(groups.map((g) => g.year), [2026, 2024, 2017]);
+
+	assert.equal(groups[0].entryCount, 2);
+	assert.deepEqual(groups[0].entries.map((e) => `${e.month}-${e.day}`), ['1-14', '10-8']);
+	assert.equal(groups[0].html.split('\n').length, 2);
+	assert.ok(groups[0].html.startsWith('<div>January 14 -- '));
+
+	assert.equal(groups[1].entryCount, 2);
+	assert.deepEqual(groups[1].entries.map((e) => `${e.month}-${e.day}`), ['2-5', '8-20']);
+	assert.ok(groups[1].html.includes(' | '));
+	assert.equal(groups[1].html.split('\n').length, 2);
+
+	assert.equal(groups[2].entryCount, 1);
+	assert.deepEqual(groups[2].entries.map((e) => `${e.month}-${e.day}`), ['11-2']);
+	assert.equal(groups[2].html.split('\n').length, 1);
+});

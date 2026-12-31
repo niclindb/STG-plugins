@@ -505,3 +505,297 @@
 		padding-right: 14px;
 	}
 }
+
+/* Minutes Formatter — Needs Date review, meeting labels, and per-year cards */
+.stgtk-needs-date-section,
+.stgtk-formatter-toolbar-note {
+	--stgtk-warn-bg: #fff8e6;
+	--stgtk-warn-border: #e5c365;
+	--stgtk-warn-text: #6b4e00;
+}
+
+@media (prefers-color-scheme: dark) {
+	.stgtk-needs-date-section,
+	.stgtk-formatter-toolbar-note {
+		--stgtk-warn-bg: #332914;
+		--stgtk-warn-border: #8a6b1f;
+		--stgtk-warn-text: #f7dc8d;
+	}
+}
+
+.elementor-editor-dark .stgtk-needs-date-section,
+.elementor-editor-dark .stgtk-formatter-toolbar-note,
+.e-theme-dark .stgtk-needs-date-section,
+.e-theme-dark .stgtk-formatter-toolbar-note {
+	--stgtk-warn-bg: #332914;
+	--stgtk-warn-border: #8a6b1f;
+	--stgtk-warn-text: #f7dc8d;
+}
+
+.stgtk-needs-date-section[hidden],
+.stgtk-formatter-years[hidden],
+.stgtk-formatter-all-preview[hidden],
+.stgtk-formatter-toolbar-note[hidden],
+.stgtk-formatter-empty[hidden],
+.stgtk-formatter-list[hidden] {
+	display: none !important;
+}
+
+.stgtk-formatter-empty {
+	margin: 0 0 16px;
+}
+
+.stgtk-formatter-toolbar-note {
+	display: inline-flex;
+	align-items: center;
+	padding: 4px 10px;
+	border: 1px solid var(--stgtk-warn-border);
+	border-radius: 999px;
+	background: var(--stgtk-warn-bg);
+	color: var(--stgtk-warn-text);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.stgtk-needs-date-section {
+	margin: 0 0 18px;
+	padding: 12px 14px;
+	border: 1px solid var(--stgtk-warn-border);
+	border-radius: 8px;
+	background: var(--stgtk-warn-bg);
+}
+
+.stgtk-needs-date-heading {
+	margin: 0 0 6px;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--stgtk-warn-text);
+}
+
+.stgtk-needs-date-banner {
+	margin: 0 0 12px;
+	font-size: 13px;
+	line-height: 1.4;
+	color: var(--stgtk-warn-text);
+}
+
+.stgtk-needs-date-section .stgtk-formatter-list {
+	margin-bottom: 0;
+	background: var(--stgtk-surface);
+	border-color: var(--stgtk-warn-border);
+}
+
+.stgtk-formatter-years {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	margin-bottom: 16px;
+}
+
+.stgtk-year-card {
+	border: 1px solid var(--stgtk-border);
+	border-radius: 8px;
+	background: var(--stgtk-surface);
+	overflow: hidden;
+}
+
+.stgtk-year-card-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface-subtle);
+}
+
+.stgtk-year-card-title-group {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.stgtk-year-card-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.2;
+	color: var(--stgtk-text);
+}
+
+.stgtk-year-card-count {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--stgtk-text-muted);
+}
+
+.stgtk-year-copy-btn {
+	min-height: 32px;
+	padding: 5px 12px;
+}
+
+.stgtk-year-card .stgtk-formatter-list {
+	margin: 0;
+	border: 0;
+	border-radius: 0;
+	background: var(--stgtk-surface);
+}
+
+.stgtk-formatter-list {
+	margin: 0 0 16px;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 6px;
+	background: var(--stgtk-surface-subtle);
+	overflow: hidden;
+}
+
+.stgtk-formatter-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	border-top: 1px solid var(--stgtk-border);
+	font-size: 13px;
+}
+
+.stgtk-formatter-row:first-child {
+	border-top: 0;
+}
+
+.stgtk-formatter-meta {
+	flex: 1 1 200px;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.stgtk-formatter-filename {
+	font-weight: 600;
+	color: var(--stgtk-text);
+	word-break: break-word;
+}
+
+.stgtk-formatter-date {
+	font-size: 12px;
+	color: var(--stgtk-text-muted);
+}
+
+.stgtk-formatter-date.stgtk-is-missing {
+	color: var(--stgtk-error-text);
+	font-weight: 600;
+}
+
+.stgtk-formatter-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	flex: 0 1 auto;
+}
+
+.stgtk-formatter-date-input,
+.stgtk-formatter-label-input,
+.stgtk-formatter-type-select {
+	min-height: 32px;
+	padding: 4px 8px;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 6px;
+	background: var(--stgtk-surface);
+	color: var(--stgtk-text);
+	font-family: var(--stgtk-font);
+	font-size: 13px;
+}
+
+.stgtk-formatter-date-input {
+	width: 146px;
+}
+
+.stgtk-formatter-label-input {
+	width: 152px;
+}
+
+.stgtk-formatter-date-input:focus-visible,
+.stgtk-formatter-label-input:focus-visible,
+.stgtk-formatter-type-select:focus-visible {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 1px;
+}
+
+.stgtk-formatter-remove-btn {
+	min-height: 32px;
+	padding: 4px 10px;
+}
+
+.stgtk-year-preview {
+	border-top: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface-subtle);
+}
+
+.stgtk-year-preview-summary {
+	padding: 8px 14px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--stgtk-text-muted);
+	cursor: pointer;
+	user-select: none;
+}
+
+.stgtk-year-preview-summary:hover {
+	color: var(--stgtk-text);
+}
+
+.stgtk-year-preview-output {
+	min-height: 82px;
+	border-left: 0;
+	border-right: 0;
+	border-bottom: 0;
+	border-radius: 0;
+}
+
+.stgtk-formatter-all-preview {
+	border: 1px solid var(--stgtk-border);
+	border-radius: 8px;
+	background: var(--stgtk-surface-subtle);
+	overflow: hidden;
+}
+
+.stgtk-formatter-all-preview-summary {
+	padding: 10px 14px;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--stgtk-text-muted);
+	cursor: pointer;
+	user-select: none;
+}
+
+.stgtk-formatter-all-preview-summary:hover {
+	color: var(--stgtk-text);
+}
+
+.stgtk-formatter-all-preview .stgtk-quick-url-output {
+	border-left: 0;
+	border-right: 0;
+	border-bottom: 0;
+	border-radius: 0;
+}
+
+@media (max-width: 640px) {
+	.stgtk-formatter-controls {
+		width: 100%;
+	}
+
+	.stgtk-formatter-date-input,
+	.stgtk-formatter-label-input {
+		flex: 1 1 140px;
+		width: auto;
+	}
+}

@@ -337,6 +337,139 @@
 	}
 
 	/**
+	 * Shallow-clone an item object without mutating the original.
+	 *
+	 * @param {object} item Item record.
+	 * @returns {object}
+	 */
+	function cloneItem(item) {
+		var copy = {};
+		if (item && typeof item === 'object') {
+			var keys = Object.keys(item);
+			for (var i = 0; i < keys.length; i++) {
+				copy[keys[i]] = item[keys[i]];
+			}
+		}
+		return copy;
+	}
+
+	/**
+	 * Strictly parse an ISO 'YYYY-MM-DD' date string and validate it as a real calendar date.
+	 *
+	 * @param {string} isoDateString Raw ISO date string.
+	 * @returns {{year: number, month: number, day: number}|null}
+	 */
+	function parseIsoDate(isoDateString) {
+		if (typeof isoDateString !== 'string') {
+			return null;
+		}
+		var match = isoDateString.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+		if (!match) {
+			return null;
+		}
+		var year = parseInt(match[1], 10);
+		var month = parseInt(match[2], 10);
+		var day = parseInt(match[3], 10);
+		if (!isValidDate(year, month, day)) {
+			return null;
+		}
+		return { year: year, month: month, day: day };
+	}
+
+	/**
+	 * Normalize a meeting label for case- and whitespace-insensitive pairing.
+	 *
+	 * @param {string} label Optional meeting label.
+	 * @returns {string}
+	 */
+	function normalizeLabel(label) {
+		if (typeof label !== 'string') {
+			return '';
+		}
+		return label.trim().replace(/\s+/g, ' ').toLowerCase();
+	}
+
+	/**
+	 * Apply a manual 'YYYY-MM-DD' date string to an item immutably.
+	 * Marks needsDate: false when valid; clears date and sets needsDate: true if invalid or empty.
+	 *
+	 * @param {object} item Parsed attachment item.
+	 * @param {string} isoDateString ISO date string ('YYYY-MM-DD').
+	 * @returns {object}
+	 */
+	function applyManualDate(item, isoDateString) {
+		var next = cloneItem(item);
+		var parsed = parseIsoDate(isoDateString);
+		if (!parsed) {
+			next.year = null;
+			next.month = null;
+			next.day = null;
+			next.needsDate = true;
+			return next;
+		}
+		next.year = parsed.year;
+		next.month = parsed.month;
+		next.day = parsed.day;
+		next.needsDate = false;
+		return next;
+	}
+
+	/**
+	 * Immutably update an item's editable metadata: type, trimmed label, and optional ISO date.
+	 * Automatically recalculates needsDate.
+	 *
+	 * @param {object} item Parsed attachment item.
+	 * @param {{type?: string, label?: string, date?: string}} patch Partial metadata update.
+	 * @returns {object}
+	 */
+	function updateItemMetadata(item, patch) {
+		var next = cloneItem(item);
+		var changes = patch || {};
+		var hasOwn = Object.prototype.hasOwnProperty;
+
+		if (hasOwn.call(changes, 'type')) {
+			next.type = changes.type === 'Agenda' ? 'Agenda' : 'Minutes';
+		}
+		if (hasOwn.call(changes, 'label')) {
+			next.label = typeof changes.label === 'string' ? changes.label.trim() : '';
+		}
+		if (hasOwn.call(changes, 'date')) {
+			next = applyManualDate(next, changes.date);
+		} else {
+			next.needsDate = !isValidDate(next.year, next.month, next.day);
+		}
+		return next;
+	}
+
+	/**
+	 * Partition items into unresolved (needsDate) and valid dated lists without mutating input.
+	 *
+	 * @param {Array<object>} items Parsed attachment items.
+	 * @returns {{needsDate: Array<object>, dated: Array<object>}}
+	 */
+	function partitionItems(items) {
+		var needsDate = [];
+		var dated = [];
+		if (!Array.isArray(items) || items.length === 0) {
+			return { needsDate: needsDate, dated: dated };
+		}
+
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i];
+			if (!item) {
+				continue;
+			}
+			if (item.needsDate === true || !isValidDate(item.year, item.month, item.day)) {
+				needsDate.push(item);
+			} else {
+				dated.push(item);
+			}
+		}
+
+		return { needsDate: needsDate, dated: dated };
+	}
+
+	/**
 	 * Pair one Minutes + one Agenda sharing the same (year, month, day, normalizedLabel)
 	 * without dropping duplicate files on the same date, then sort chronologically ascending.
 	 *
@@ -360,7 +493,7 @@
 			}
 
 			var trimmedLabel = typeof item.label === 'string' ? item.label.trim() : '';
-			var normalizedLabel = trimmedLabel.toLowerCase();
+			var normalizedLabel = normalizeLabel(trimmedLabel);
 			var key = [item.year, item.month, item.day, normalizedLabel].join('|');
 
 			if (!buckets[key]) {
@@ -410,8 +543,8 @@
 			if (a.day !== b.day) {
 				return a.day - b.day;
 			}
-			var labelA = (a.label || '').toLowerCase();
-			var labelB = (b.label || '').toLowerCase();
+			var labelA = normalizeLabel(a.label);
+			var labelB = normalizeLabel(b.label);
 			if (labelA !== labelB) {
 				return labelA < labelB ? -1 : 1;
 			}
@@ -487,6 +620,58 @@
 		return lines.join('\n');
 	}
 
+	/**
+	 * Group paired Minutes Entries by year, sorted newest year first (descending),
+	 * with entries inside each year sorted chronologically ascending (Jan -> Dec).
+	 *
+	 * @param {Array<object>} items Parsed attachment items.
+	 * @returns {Array<{year: number, entries: Array<object>, entryCount: number, html: string}>}
+	 */
+	function groupEntriesByYear(items) {
+		var entries = pairAndSortEntries(items);
+		if (entries.length === 0) {
+			return [];
+		}
+
+		var buckets = Object.create(null);
+		var years = [];
+
+		for (var i = 0; i < entries.length; i++) {
+			var entry = entries[i];
+			var year = entry.year;
+			if (!buckets[year]) {
+				buckets[year] = [];
+				years.push(year);
+			}
+			buckets[year].push(entry);
+		}
+
+		years.sort(function (a, b) {
+			return b - a;
+		});
+
+		var groups = [];
+		for (var j = 0; j < years.length; j++) {
+			var yearNum = years[j];
+			var yearEntries = buckets[yearNum];
+			var lines = [];
+			for (var k = 0; k < yearEntries.length; k++) {
+				var line = renderEntryHtml(yearEntries[k]);
+				if (line) {
+					lines.push(line);
+				}
+			}
+			groups.push({
+				year: yearNum,
+				entries: yearEntries,
+				entryCount: yearEntries.length,
+				html: lines.join('\n')
+			});
+		}
+
+		return groups;
+	}
+
 	return {
 		MONTH_NAMES: MONTH_NAMES,
 		escapeHtml: escapeHtml,
@@ -494,9 +679,13 @@
 		detectDocType: detectDocType,
 		parseDateFromFilename: parseDateFromFilename,
 		parseAttachment: parseAttachment,
+		applyManualDate: applyManualDate,
+		updateItemMetadata: updateItemMetadata,
+		partitionItems: partitionItems,
 		formatDateLabel: formatDateLabel,
 		formatFullDate: formatFullDate,
 		pairAndSortEntries: pairAndSortEntries,
+		groupEntriesByYear: groupEntriesByYear,
 		renderEntryHtml: renderEntryHtml,
 		formatMinutesHtml: formatMinutesHtml
 	};
