@@ -69,6 +69,7 @@
 		'gi'
 	);
 	var US_NUMERIC_4Y_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2((?:19|20)\d{2})(?=$|[^\d])/g;
+	var US_COMPACT_4Y_RE = /(?:^|[^\d])(\d{2})(\d{2})((?:19|20)\d{2})(?=$|[^\d])/g;
 	var US_NUMERIC_2Y_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2(\d{2})(?=$|[^\d])/g;
 	var DOC_TYPES = ['Agenda', 'Packet', 'Minutes', 'Other'];
 	var DOC_TYPE_ORDER = {
@@ -302,6 +303,13 @@
 					year: parseInt(m[4], 10),
 					month: parseInt(m[1], 10),
 					day: parseInt(m[3], 10)
+				};
+			}) ||
+			findValidMatch(US_COMPACT_4Y_RE, stem, function (m) {
+				return {
+					year: parseInt(m[3], 10),
+					month: parseInt(m[1], 10),
+					day: parseInt(m[2], 10)
 				};
 			}) ||
 			findValidMatch(US_NUMERIC_2Y_RE, stem, function (m) {

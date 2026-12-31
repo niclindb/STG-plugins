@@ -88,6 +88,19 @@ test('parseDateFromFilename parses US numeric date formats including 2-digit yea
 	assert.deepEqual(Formatter.parseDateFromFilename('item-20-01-14-26.pdf'), { year: 2026, month: 1, day: 14 });
 });
 
+test('parseDateFromFilename parses compact US MMDDYYYY dates and rejects invalid ones', () => {
+	assert.deepEqual(Formatter.parseDateFromFilename('04072026.pdf'), { year: 2026, month: 4, day: 7 });
+	assert.deepEqual(Formatter.parseDateFromFilename('minutes_04072026.pdf'), { year: 2026, month: 4, day: 7 });
+	assert.deepEqual(Formatter.parseDateFromFilename('04072026agenda.pdf'), { year: 2026, month: 4, day: 7 });
+	assert.deepEqual(Formatter.parseDateFromFilename('12311999-minutes.pdf'), { year: 1999, month: 12, day: 31 });
+	assert.deepEqual(Formatter.parseDateFromFilename('02292024.pdf'), { year: 2024, month: 2, day: 29 });
+
+	assert.equal(Formatter.parseDateFromFilename('02292025.pdf'), null);
+	assert.equal(Formatter.parseDateFromFilename('13012026.pdf'), null);
+	assert.equal(Formatter.parseDateFromFilename('04312026.pdf'), null);
+	assert.equal(Formatter.parseDateFromFilename('104072026.pdf'), null);
+});
+
 test('parseDateFromFilename parses month-name formats (full and abbreviated, MDY and DMY)', () => {
 	assert.deepEqual(Formatter.parseDateFromFilename('January 14 2026.pdf'), { year: 2026, month: 1, day: 14 });
 	assert.deepEqual(Formatter.parseDateFromFilename('January 14, 2026.pdf'), { year: 2026, month: 1, day: 14 });
