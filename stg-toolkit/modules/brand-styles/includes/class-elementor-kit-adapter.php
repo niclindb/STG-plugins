@@ -65,34 +65,28 @@ class Elementor_Kit_Adapter implements Kit_Adapter_Interface {
 	 */
 	public function save_kit_settings( array $settings ): bool {
 		$kit = $this->get_active_kit();
-		if ( null === $kit ) {
+		if ( null === $kit || ! \method_exists( $kit, 'save' ) ) {
 			return false;
 		}
 
-		$payload = array();
+		$existing    = $kit->get_settings();
+		$merged      = \is_array( $existing ) ? $existing : array();
+		$has_managed = false;
+
 		foreach ( self::MANAGED_KEYS as $key ) {
 			if ( \array_key_exists( $key, $settings ) && \is_array( $settings[ $key ] ) ) {
-				$payload[ $key ] = $settings[ $key ];
+				$merged[ $key ] = $settings[ $key ];
+				$has_managed    = true;
 			}
 		}
 
-		if ( empty( $payload ) ) {
+		if ( ! $has_managed ) {
 			return false;
 		}
 
-		if ( \method_exists( $kit, 'update_settings' ) ) {
-			$kit->update_settings( $payload );
-			return true;
-		}
-
-		if ( \method_exists( $kit, 'save' ) ) {
-			$current = $kit->get_settings();
-			$merged  = \is_array( $current ) ? \array_merge( $current, $payload ) : $payload;
-			$saved   = $kit->save( array( 'settings' => $merged ) );
-			return false !== $saved;
-		}
-
-		return false;
+		// Never call update_settings(): Elementor uses array_replace_recursive(), which breaks Kit Snapshot revert.
+		$saved = $kit->save( array( 'settings' => $merged ) );
+		return false !== $saved;
 	}
 
 	/**
@@ -208,12 +202,22 @@ class Elementor_Kit_Adapter implements Kit_Adapter_Interface {
 			return null;
 		}
 
+		if ( \method_exists( $instance->kits_manager, 'get_active_id' ) ) {
+			if ( (int) $instance->kits_manager->get_active_id() <= 0 ) {
+				return null;
+			}
+		}
+
 		if ( ! \method_exists( $instance->kits_manager, 'get_active_kit' ) ) {
 			return null;
 		}
 
 		$kit = $instance->kits_manager->get_active_kit();
 		if ( ! \is_object( $kit ) || ! \method_exists( $kit, 'get_settings' ) ) {
+			return null;
+		}
+
+		if ( \method_exists( $kit, 'get_id' ) && (int) $kit->get_id() <= 0 ) {
 			return null;
 		}
 

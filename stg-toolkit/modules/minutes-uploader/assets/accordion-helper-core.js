@@ -26,10 +26,10 @@
 	].join('\n');
 
 	/**
-	 * Auto-detect year-titled minutes/agenda accordions and format entries inside
-	 * .minutes-accordion containers.
+	 * Auto-detect year-titled minutes/agenda accordion items and format entries
+	 * inside .minutes-accordion containers or matching items.
 	 *
-	 * Intentionally self-contained so getAccordionBlockHtml() can embed
+	 * Intentionally self-contained so getAccordionSnippetHtml() can embed
 	 * enhanceMinutesAccordions.toString() directly inside the copied <script>.
 	 *
 	 * @param {Document} [rootDocument] Document-like root (defaults to global document).
@@ -43,7 +43,6 @@
 
 		var ITEM_SELECTOR = '.elementor-accordion-item, .e-n-accordion-item, details';
 		var TITLE_SELECTOR = '.elementor-tab-title, .e-n-accordion-item-title, summary';
-		var CONTAINER_SELECTOR = '.elementor-accordion, .e-n-accordion';
 		var CONTENT_SELECTOR = [
 			'.minutes-accordion .elementor-tab-content',
 			'.minutes-accordion .e-n-accordion-item-content',
@@ -53,8 +52,11 @@
 		var YEAR_RE = /\b(19|20)\d{2}\b/;
 		var KEYWORDS_RE = /\b(minutes|agenda)\b/i;
 		var LINE_SPLIT_RE = /<br\s*\/?>|\r?\n/i;
-		var ENTRY_SPLIT_RE = /<a[\s>]|\b(?:minutes|agenda)\b|\|/i;
+		var DASH_ENTRY_RE = /(?:\s*--+|\s+[\-\u2013\u2014]|\s*[\u2013\u2014])\s*(?=(?:<(?:span|strong|em|b|i|u)\b[^>]*>\s*)*(?:<a[\s>]|\b(?:minutes|agenda)\b|\|))/i;
+		var ANCHOR_OR_PIPE_RE = /<a[\s>]|\|/i;
 		var TRAILING_DASH_RE = /\s*(?:--+|[\-\u2013\u2014])\s*$/;
+		var MONTH_ENTRY_RE = /\b(?:january|february|march|april|may|june|july|august|september|sept|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b[^\n<]{0,60}(?:--+|\s-\s|[\u2013\u2014])\s*(?:minutes|agenda)\b/i;
+		var NUMERIC_DATE_ENTRY_RE = /\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b[^\n<]{0,60}(?:--+|\s-\s|[\u2013\u2014])\s*(?:minutes|agenda)\b/i;
 
 		function stripTags(html) {
 			return String(html || '')
@@ -72,14 +74,36 @@
 				.replace(/>/g, '&gt;');
 		}
 
-		function getBodyText(item, titleEl) {
+		function getBodyContent(item, titleEl) {
 			var contentNodes = item.querySelectorAll('.elementor-tab-content, .e-n-accordion-item-content');
 			if (contentNodes && contentNodes.length > 0) {
-				var parts = [];
+				var htmlParts = [];
+				var textParts = [];
 				for (var c = 0; c < contentNodes.length; c++) {
-					parts.push(contentNodes[c].textContent || '');
+					htmlParts.push(contentNodes[c].innerHTML || '');
+					textParts.push(contentNodes[c].textContent || '');
 				}
-				return parts.join(' ');
+				return {
+					html: htmlParts.join('\n'),
+					text: textParts.join('\n'),
+				};
+			}
+
+			if (item.children && item.children.length > 0) {
+				var childHtml = [];
+				var childText = [];
+				for (var d = 0; d < item.children.length; d++) {
+					var child = item.children[d];
+					if (child === titleEl) {
+						continue;
+					}
+					childHtml.push(child.innerHTML || '');
+					childText.push(child.textContent || '');
+				}
+				return {
+					html: childHtml.join('\n'),
+					text: childText.join('\n'),
+				};
 			}
 
 			var fullText = item.textContent || '';
@@ -87,13 +111,82 @@
 			if (titleText) {
 				var titleIdx = fullText.indexOf(titleText);
 				if (titleIdx !== -1) {
-					return fullText.slice(0, titleIdx) + fullText.slice(titleIdx + titleText.length);
+					fullText = fullText.slice(0, titleIdx) + fullText.slice(titleIdx + titleText.length);
 				}
 			}
-			return fullText;
+			return {
+				html: item.innerHTML || '',
+				text: fullText,
+			};
 		}
 
-		function formatAnchor(anchorHtml, dateLabel) {
+		function hasMinutesEntrySignal(body) {
+			var anchorRe = /<a\b[^>]*>([\s\S]*?)<\/a>/gi;
+			var match;
+			while ((match = anchorRe.exec(body.html)) !== null) {
+				var linkText = stripTags(match[1]);
+				if (KEYWORDS_RE.test(linkText)) {
+					return true;
+				}
+			}
+
+			var plainText = body.text || '';
+			return MONTH_ENTRY_RE.test(plainText) || NUMERIC_DATE_ENTRY_RE.test(plainText);
+		}
+
+		function findEntrySplitIndex(line) {
+			var dashMatch = line.match(DASH_ENTRY_RE);
+			if (dashMatch) {
+				return dashMatch.index + dashMatch[0].length;
+			}
+			var anchorMatch = line.match(ANCHOR_OR_PIPE_RE);
+			if (anchorMatch) {
+				return anchorMatch.index;
+			}
+			var depth = 0;
+			var inTag = false;
+			for (var idx = 0; idx < line.length; idx++) {
+				var ch = line.charAt(idx);
+				if (ch === '<') {
+					inTag = true;
+				} else if (ch === '>') {
+					inTag = false;
+				} else if (!inTag) {
+					if (ch === '(') {
+						depth += 1;
+					} else if (ch === ')' && depth > 0) {
+						depth -= 1;
+					} else if (depth === 0) {
+						var tail = line.slice(idx);
+						var kw = tail.match(/^(?:minutes|agenda)\b/i);
+						if (kw && (idx === 0 || !/[a-zA-Z0-9_]/.test(line.charAt(idx - 1)))) {
+							return idx;
+						}
+					}
+				}
+			}
+			return -1;
+		}
+
+		function parseDateAndMeetingLabel(cleanLabel, year) {
+			var parenMatch = cleanLabel.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+			var baseDate = parenMatch ? parenMatch[1].trim() : cleanLabel;
+			var meetingLabel = parenMatch ? parenMatch[2].trim() : '';
+
+			var fullDate = baseDate;
+			if (year && baseDate && !YEAR_RE.test(baseDate)) {
+				fullDate = baseDate + ', ' + year;
+			} else if (!baseDate) {
+				fullDate = year;
+			}
+
+			return {
+				fullDate: fullDate,
+				meetingLabel: meetingLabel,
+			};
+		}
+
+		function formatAnchor(anchorHtml, labelInfo) {
 			var openEnd = anchorHtml.indexOf('>');
 			if (openEnd === -1) {
 				return anchorHtml;
@@ -105,9 +198,11 @@
 			var closeIdx = anchorHtml.toLowerCase().lastIndexOf('</a>');
 			var inner = closeIdx > openEnd ? anchorHtml.slice(openEnd + 1, closeIdx) : '';
 			var linkText = stripTags(inner);
-			var aria = dateLabel
-				? (linkText ? linkText + ', ' + dateLabel : dateLabel)
-				: linkText;
+			var meetingPrefix = labelInfo.meetingLabel ? labelInfo.meetingLabel + (linkText ? ' ' : '') : '';
+			var subject = meetingPrefix + linkText;
+			var aria = labelInfo.fullDate
+				? (subject ? subject + ', ' + labelInfo.fullDate : labelInfo.fullDate)
+				: subject;
 			if (!aria) {
 				return anchorHtml;
 			}
@@ -154,7 +249,7 @@
 			return out;
 		}
 
-		function formatRest(restHtml, dateLabel) {
+		function formatRest(restHtml, labelInfo) {
 			var anchorRe = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
 			var result = '';
 			var lastIndex = 0;
@@ -164,7 +259,7 @@
 				if (match.index > lastIndex) {
 					result += formatNonAnchorSegment(restHtml.slice(lastIndex, match.index));
 				}
-				result += formatAnchor(match[0], dateLabel);
+				result += formatAnchor(match[0], labelInfo);
 				lastIndex = anchorRe.lastIndex;
 			}
 
@@ -175,7 +270,7 @@
 			return result.replace(/\s{2,}(<span class="sep">)/g, ' $1').replace(/(<\/span>)\s{2,}/g, '$1 ');
 		}
 
-		/* Pass 1: Auto-tag year-titled accordions containing minutes/agenda text. */
+		/* Pass 1: Auto-tag individual year-titled accordion items containing a Minutes Entry signal. */
 		var items = doc.querySelectorAll(ITEM_SELECTOR);
 		for (var i = 0; i < items.length; i++) {
 			var item = items[i];
@@ -190,17 +285,16 @@
 			if (!YEAR_RE.test(titleText)) {
 				continue;
 			}
-			var bodyText = getBodyText(item, titleEl);
-			if (!KEYWORDS_RE.test(bodyText)) {
+			var body = getBodyContent(item, titleEl);
+			if (!hasMinutesEntrySignal(body)) {
 				continue;
 			}
-			var container = (typeof item.closest === 'function' ? item.closest(CONTAINER_SELECTOR) : null) || item;
-			if (container.classList && !container.classList.contains('minutes-accordion')) {
-				container.classList.add('minutes-accordion');
+			if (item.classList && !item.classList.contains('minutes-accordion')) {
+				item.classList.add('minutes-accordion');
 			}
 		}
 
-		/* Pass 2: Format eligible content elements inside .minutes-accordion containers. */
+		/* Pass 2: Format eligible content elements inside .minutes-accordion containers or items. */
 		var candidates = doc.querySelectorAll(CONTENT_SELECTOR);
 		var seen = [];
 		for (var j = 0; j < candidates.length; j++) {
@@ -239,25 +333,20 @@
 					continue;
 				}
 
-				var splitMatch = line.match(ENTRY_SPLIT_RE);
-				if (!splitMatch) {
+				var splitIdx = findEntrySplitIndex(line);
+				if (splitIdx === -1) {
 					formattedLines.push(line);
 					continue;
 				}
 
-				var rawLabel = line.slice(0, splitMatch.index).trim();
+				var rawLabel = line.slice(0, splitIdx).trim();
 				var label = rawLabel.replace(TRAILING_DASH_RE, '').trim();
-				var rest = line.slice(splitMatch.index).trim();
+				var rest = line.slice(splitIdx).trim();
 
 				var cleanLabel = stripTags(label);
-				var dateLabel = cleanLabel;
-				if (year && cleanLabel && !YEAR_RE.test(cleanLabel)) {
-					dateLabel = cleanLabel + ', ' + year;
-				} else if (!cleanLabel) {
-					dateLabel = year;
-				}
+				var labelInfo = parseDateAndMeetingLabel(cleanLabel, year);
 
-				var formattedRest = formatRest(rest, dateLabel);
+				var formattedRest = formatRest(rest, labelInfo);
 				if (label) {
 					formattedLines.push('<span class="month"><span>' + label + '</span></span> ' + formattedRest);
 				} else {
@@ -275,11 +364,11 @@
 	}
 
 	/**
-	 * Return the self-contained <style> + <script> block for pasting onto a site.
+	 * Return the self-contained <style> + <script> Accordion Snippet for pasting onto a site.
 	 *
 	 * @returns {string}
 	 */
-	function getAccordionBlockHtml() {
+	function getAccordionSnippetHtml() {
 		var embeddedFn = enhanceMinutesAccordions.toString().replace(/\n/g, '\n\t');
 		return [
 			'<style>',
@@ -304,6 +393,6 @@
 	return {
 		ACCORDION_CSS: ACCORDION_CSS,
 		enhanceMinutesAccordions: enhanceMinutesAccordions,
-		getAccordionBlockHtml: getAccordionBlockHtml,
+		getAccordionSnippetHtml: getAccordionSnippetHtml,
 	};
 }));

@@ -204,10 +204,244 @@
 		return result;
 	}
 
+	const LIGHT_SWATCH_LUMINANCE_THRESHOLD = 0.58;
+	const DEFAULT_BASE_HEX = '#0F1724';
+
+	/**
+	 * Determine whether a hex swatch background needs 'light' or 'dark' contrast styling.
+	 *
+	 * Uses the exact same sRGB luminance threshold (> 0.58) as PHP
+	 * Brand_Styles_Service::get_contrast_tone().
+	 *
+	 * @param {string} hex Hex color string (3- or 6-digit, optional '#').
+	 * @returns {'light'|'dark'}
+	 */
+	function getContrastTone(hex) {
+		const normalized = normalizeHex(hex);
+		if (!normalized) {
+			return 'dark';
+		}
+
+		const r = parseInt(normalized.slice(1, 3), 16);
+		const g = parseInt(normalized.slice(3, 5), 16);
+		const b = parseInt(normalized.slice(5, 7), 16);
+		const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+		return luminance > LIGHT_SWATCH_LUMINANCE_THRESHOLD ? 'light' : 'dark';
+	}
+
+	/**
+	 * Create a stateful Color Ramp editing session managing base generation,
+	 * persistent manual per-step overrides, resets, and contrast tones.
+	 *
+	 * @param {Record<string, string>} initialColors Initial step hex map keyed by '10'..'98'.
+	 */
+	function createRampSession(initialColors) {
+		const seed = initialColors && typeof initialColors === 'object' ? initialColors : {};
+		let baseHex = normalizeHex(seed['10']) || DEFAULT_BASE_HEX;
+		let generated = generateRamp(baseHex);
+		const overrides = {};
+		const values = {};
+
+		for (let i = 0; i < STEPS.length; i++) {
+			const key = String(STEPS[i]);
+			values[key] = normalizeHex(seed[key]) || generated[key];
+		}
+
+		function getState() {
+			const valuesCopy = {};
+			const tones = {};
+			const overridesCopy = {};
+			const overriddenSteps = [];
+
+			for (let i = 0; i < STEPS.length; i++) {
+				const key = String(STEPS[i]);
+				valuesCopy[key] = values[key];
+				tones[key] = getContrastTone(values[key]);
+				if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+					overridesCopy[key] = overrides[key];
+					overriddenSteps.push(key);
+				}
+			}
+
+			return {
+				baseHex: baseHex,
+				values: valuesCopy,
+				tones: tones,
+				overrides: overridesCopy,
+				overriddenSteps: overriddenSteps,
+			};
+		}
+
+		function setBaseHex(rawHex) {
+			const normalized = normalizeHex(rawHex);
+			if (!normalized) {
+				return { ok: false, state: getState() };
+			}
+
+			baseHex = normalized;
+			generated = generateRamp(baseHex);
+			delete overrides['10'];
+
+			const next = applyOverrides(generated, overrides);
+			for (let i = 0; i < STEPS.length; i++) {
+				const key = String(STEPS[i]);
+				values[key] = next[key];
+			}
+
+			return { ok: true, state: getState() };
+		}
+
+		function setStepOverride(step, rawValue) {
+			const key = String(step);
+			if (STEPS.indexOf(Number(key)) === -1 || !Object.prototype.hasOwnProperty.call(generated, key)) {
+				return { ok: false, state: getState() };
+			}
+
+			if (key === '10') {
+				return setBaseHex(rawValue);
+			}
+
+			const trimmed = typeof rawValue === 'string' ? rawValue.trim() : '';
+			if (trimmed === '') {
+				delete overrides[key];
+				values[key] = generated[key];
+				return { ok: true, state: getState() };
+			}
+
+			const normalized = normalizeHex(trimmed);
+			if (!normalized) {
+				return { ok: false, state: getState() };
+			}
+
+			overrides[key] = normalized;
+			values[key] = normalized;
+			return { ok: true, state: getState() };
+		}
+
+		function resetOverrides() {
+			Object.keys(overrides).forEach(function (key) {
+				delete overrides[key];
+			});
+
+			generated = generateRamp(baseHex);
+			const next = applyOverrides(generated, overrides);
+			for (let i = 0; i < STEPS.length; i++) {
+				const key = String(STEPS[i]);
+				values[key] = next[key];
+			}
+
+			return getState();
+		}
+
+		return {
+			setBaseHex: setBaseHex,
+			setStepOverride: setStepOverride,
+			resetOverrides: resetOverrides,
+			getState: getState,
+		};
+	}
+
+	/**
+	 * Compare two font sizes numerically when both are non-empty numeric strings,
+	 * matching PHP Brand_Styles_Service numeric comparison ('42.0' === '42').
+	 *
+	 * @param {string} valA
+	 * @param {string} unitA
+	 * @param {string} valB
+	 * @param {string} unitB
+	 * @returns {boolean}
+	 */
+	function fontSizesDiffer(valA, unitA, valB, unitB) {
+		if (unitA !== unitB) {
+			return true;
+		}
+
+		if (valA !== '' && valB !== '') {
+			const numA = Number(valA);
+			const numB = Number(valB);
+			if (Number.isFinite(numA) && Number.isFinite(numB)) {
+				return numA !== numB;
+			}
+		}
+
+		return valA !== valB;
+	}
+
+	/**
+	 * Derive the Quick Font Editor row preview state from row values and bulk fonts.
+	 *
+	 * For role === 'unchanged', bulk fonts are ignored while explicit per-row overrides
+	 * still apply. Untouched 'unchanged' rows produce no pending preview.
+	 *
+	 * @param {object} row       Row state fields.
+	 * @param {object} bulkFonts Bulk { heading, body } font selections.
+	 */
+	function deriveFontRowPreview(row, bulkFonts) {
+		const data = row && typeof row === 'object' ? row : {};
+		const bulk = bulkFonts && typeof bulkFonts === 'object' ? bulkFonts : {};
+
+		const role = String(data.role || 'unchanged').trim().toLowerCase();
+		const currentFont = String(data.currentFont || '').trim();
+		const currentWeight = String(data.currentWeight || '').trim();
+		const currentSize = String(data.currentSize || '').trim();
+		const currentUnit = String(data.currentUnit || 'px').trim() || 'px';
+
+		const customFamily = String(data.customFamily || '').trim();
+		const customWeight = String(data.customWeight || '').trim();
+		const customSize = String(data.customSize || '').trim();
+		const customUnit = String(data.customUnit || currentUnit).trim() || currentUnit;
+
+		let overrideCount = 0;
+		if (customFamily !== '') {
+			overrideCount++;
+		}
+		if (customWeight !== '') {
+			overrideCount++;
+		}
+		if (customSize !== '') {
+			overrideCount++;
+		}
+
+		const isUnchanged = role === 'unchanged';
+		let bulkFont = '';
+		if (role === 'heading') {
+			bulkFont = String(bulk.heading || '').trim();
+		} else if (role === 'body') {
+			bulkFont = String(bulk.body || '').trim();
+		}
+
+		const nextFont = customFamily !== '' ? customFamily : bulkFont;
+		const changes = [];
+
+		if (nextFont !== '' && nextFont !== currentFont) {
+			changes.push(nextFont);
+		}
+		if (customWeight !== '' && customWeight !== currentWeight) {
+			changes.push('w' + customWeight);
+		}
+		if (customSize !== '' && fontSizesDiffer(customSize, customUnit, currentSize, currentUnit)) {
+			changes.push(customSize + customUnit);
+		}
+
+		const hasPendingChange = changes.length > 0;
+
+		return {
+			isUnchanged: isUnchanged,
+			overrideCount: overrideCount,
+			changes: changes,
+			hasPendingChange: hasPendingChange,
+			previewText: hasPendingChange ? '\u2192 ' + changes.join(', ') : '',
+			previewFont: hasPendingChange ? (nextFont !== '' ? nextFont : currentFont) : '',
+		};
+	}
+
 	return {
 		STEPS: STEPS.slice(),
 		normalizeHex: normalizeHex,
 		generateRamp: generateRamp,
 		applyOverrides: applyOverrides,
+		getContrastTone: getContrastTone,
+		createRampSession: createRampSession,
+		deriveFontRowPreview: deriveFontRowPreview,
 	};
 }));

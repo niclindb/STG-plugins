@@ -100,7 +100,15 @@ class Brand_Styles_Page {
 
 		$this->render_notices();
 
-		if ( ! $this->service->is_available() ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$requested_ramp = isset( $_GET['ramp'] ) && \is_scalar( $_GET['ramp'] )
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			? \sanitize_text_field( (string) \wp_unslash( $_GET['ramp'] ) )
+			: null;
+
+		$state = $this->service->get_editor_state( $requested_ramp );
+
+		if ( ! $state['available'] ) {
 			echo '<div class="notice notice-warning inline"><p>'
 				. \esc_html__( 'Elementor or an Active Kit is not available on this site. Activate Elementor and configure Site Settings to edit Brand Styles.', 'stg-toolkit' )
 				. '</p></div>';
@@ -108,59 +116,41 @@ class Brand_Styles_Page {
 			return;
 		}
 
-		$settings = $this->service->get_kit_settings();
-		if ( ! \is_array( $settings ) ) {
-			echo '<div class="notice notice-error inline"><p>'
-				. \esc_html__( 'Unable to load Active Kit settings.', 'stg-toolkit' )
-				. '</p></div>';
-			echo '</div>';
-			return;
-		}
-
-		$snapshot = $this->service->get_snapshot();
-		$this->render_snapshot_bar( $snapshot );
-
-		$ramps = $this->service->detect_color_ramps( $settings );
+		$this->render_snapshot_bar( $state['snapshot'] );
 
 		echo '<section class="stgtk-bs-card" aria-labelledby="stgtk-color-ramp-heading">';
 		echo '<h2 id="stgtk-color-ramp-heading">' . \esc_html__( 'Primary Color Ramp', 'stg-toolkit' ) . '</h2>';
 
-		if ( empty( $ramps ) ) {
+		if ( empty( $state['ramps'] ) ) {
 			echo '<div class="notice notice-info inline"><p>'
 				. \esc_html__( 'No complete 11-step Color Ramp (steps 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98) was detected in the Active Kit. Add all 11 global colors under a shared prefix (such as primary-10 through primary-98) in Elementor Site Settings.', 'stg-toolkit' )
 				. '</p></div>';
 		} else {
-			$this->render_ramp_editor( $ramps );
+			$this->render_ramp_editor( $state['ramps'], (string) $state['active_ramp'] );
 		}
 
 		echo '</section>';
 
-		$this->render_font_editor_section( $settings );
-
-		/**
-		 * Extension slot for additional Brand Styles sections.
-		 *
-		 * @param Brand_Styles_Service $service  Brand Styles service instance.
-		 * @param array<string, mixed> $settings Current Active Kit settings.
-		 */
-		if ( \function_exists( 'do_action' ) ) {
-			\do_action( 'stgtk_brand_styles_sections', $this->service, $settings );
-		}
+		$this->render_font_editor_section( $state['typography_presets'], $state['available_fonts'] );
 
 		echo '</div>';
 	}
 
 	/**
-	 * Render status notices returned via redirect query parameters.
+	 * Render status notices consumed once from the current user's flash transient.
 	 *
 	 * @return void
 	 */
 	private function render_notices(): void {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$status = isset( $_GET['stgtk_bs_status'] ) ? \sanitize_key( (string) \wp_unslash( $_GET['stgtk_bs_status'] ) ) : '';
-		if ( '' === $status ) {
+		$flash = \class_exists( __NAMESPACE__ . '\\Brand_Styles_Module', false )
+			? Brand_Styles_Module::consume_flash()
+			: null;
+
+		if ( ! \is_array( $flash ) || empty( $flash['status'] ) ) {
 			return;
 		}
+
+		$status = (string) $flash['status'];
 
 		if ( 'saved' === $status ) {
 			echo '<div class="notice notice-success is-dismissible"><p>'
@@ -170,8 +160,7 @@ class Brand_Styles_Page {
 		}
 
 		if ( 'fonts_saved' === $status ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$updated = isset( $_GET['stgtk_bs_updated'] ) ? (int) $_GET['stgtk_bs_updated'] : 0;
+			$updated = isset( $flash['updated'] ) ? (int) $flash['updated'] : 0;
 			if ( $updated > 0 ) {
 				$message = \sprintf(
 					/* translators: %d: Number of updated typography presets. */
@@ -193,8 +182,7 @@ class Brand_Styles_Page {
 		}
 
 		if ( 'error' === $status ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$message = isset( $_GET['stgtk_bs_error'] ) ? \sanitize_text_field( (string) \wp_unslash( $_GET['stgtk_bs_error'] ) ) : '';
+			$message = isset( $flash['error'] ) && \is_string( $flash['error'] ) ? \trim( $flash['error'] ) : '';
 			if ( '' === $message ) {
 				$message = \__( 'An error occurred while updating Brand Styles.', 'stg-toolkit' );
 			}
@@ -242,16 +230,12 @@ class Brand_Styles_Page {
 	/**
 	 * Render the interactive Color Ramp editor form.
 	 *
-	 * @param array<string, array<string, array{bucket: string, index: int, step: string, title: string, _id: string, color: string}>> $ramps Detected complete ramps.
+	 * @param array<string, array<string, array{bucket: string, index: int, step: string, title: string, _id: string, color: string}>> $ramps         Detected complete ramps.
+	 * @param string                                                                                                                 $active_prefix Resolved active ramp prefix.
 	 * @return void
 	 */
-	private function render_ramp_editor( array $ramps ): void {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$requested_prefix = isset( $_GET['ramp'] ) ? \strtolower( \trim( \sanitize_text_field( (string) \wp_unslash( $_GET['ramp'] ) ) ) ) : '';
-		$active_prefix    = ( '' !== $requested_prefix && isset( $ramps[ $requested_prefix ] ) )
-			? $requested_prefix
-			: (string) $this->service->get_primary_ramp_prefix( $ramps );
-		$active_ramp      = $ramps[ $active_prefix ];
+	private function render_ramp_editor( array $ramps, string $active_prefix ): void {
+		$active_ramp = $ramps[ $active_prefix ];
 
 		$base_hex = $this->service->normalize_hex( $active_ramp['10']['color'] );
 		if ( null === $base_hex ) {
@@ -308,7 +292,7 @@ class Brand_Styles_Page {
 			$normalized = $this->service->normalize_hex( $token['color'] );
 			$color_val  = null !== $normalized ? $normalized : '#000000';
 			$input_id   = 'stgtk-step-input-' . $step;
-			$is_light   = (int) $step >= 60;
+			$is_light   = 'light' === Brand_Styles_Service::get_contrast_tone( $color_val );
 			$chip_class = 'stgtk-swatch-preview' . ( $is_light ? ' is-light-step' : ' is-dark-step' );
 
 			echo '<div class="stgtk-swatch-card" role="listitem" data-step="' . \esc_attr( $step ) . '">';
@@ -332,12 +316,11 @@ class Brand_Styles_Page {
 	/**
 	 * Render the Quick Font Editor section for Active Kit typography presets.
 	 *
-	 * @param array<string, mixed> $settings Current Active Kit settings.
+	 * @param array<int, array<string, mixed>>  $presets         Normalized typography presets from service state.
+	 * @param array<string, array<int, string>> $available_fonts Grouped fonts from service state.
 	 * @return void
 	 */
-	private function render_font_editor_section( array $settings ): void {
-		$presets = $this->service->get_typography_presets( $settings );
-
+	private function render_font_editor_section( array $presets, array $available_fonts ): void {
 		echo '<section class="stgtk-bs-card" aria-labelledby="stgtk-quick-fonts-heading">';
 		echo '<h2 id="stgtk-quick-fonts-heading">' . \esc_html__( 'Quick Font Editor', 'stg-toolkit' ) . '</h2>';
 
@@ -349,11 +332,10 @@ class Brand_Styles_Page {
 			return;
 		}
 
-		$available_fonts = $this->service->get_available_fonts();
-		$font_groups     = $this->build_font_groups( $available_fonts, $presets );
+		$font_groups = $this->build_font_groups( $available_fonts, $presets );
 
 		echo '<p class="description stgtk-fonts-intro">'
-			. \esc_html__( 'Assign a bulk Heading Font and Body Font across your Active Kit typography presets. Presets marked Unchanged are left strictly untouched. Open Overrides on any row for per-preset font, weight, or size tweaks.', 'stg-toolkit' )
+			. \esc_html__( 'Assign a bulk Heading Font and Body Font across your Active Kit typography presets. Presets marked Unchanged ignore the bulk font pickers, while any explicit per-row Overrides still apply. Open Customize on any row for per-preset font, weight, or size tweaks.', 'stg-toolkit' )
 			. '</p>';
 
 		echo '<form method="post" action="' . \esc_url( \admin_url( 'admin-post.php' ) ) . '" id="stgtk-quick-fonts-form">';
@@ -383,7 +365,7 @@ class Brand_Styles_Page {
 		echo '<thead><tr>';
 		echo '<th scope="col" class="stgtk-col-preset">' . \esc_html__( 'Preset', 'stg-toolkit' ) . '</th>';
 		echo '<th scope="col" class="stgtk-col-role">' . \esc_html__( 'Role', 'stg-toolkit' ) . '</th>';
-		echo '<th scope="col" class="stgtk-col-current">' . \esc_html__( 'Current Font &amp; Preview', 'stg-toolkit' ) . '</th>';
+		echo '<th scope="col" class="stgtk-col-current">' . \esc_html__( 'Current Font & Preview', 'stg-toolkit' ) . '</th>';
 		echo '<th scope="col" class="stgtk-col-overrides">' . \esc_html__( 'Overrides', 'stg-toolkit' ) . '</th>';
 		echo '</tr></thead>';
 		echo '<tbody>';
@@ -476,6 +458,10 @@ class Brand_Styles_Page {
 			echo '</select>';
 			echo '</span>';
 			echo '</label>';
+
+			echo '<p class="description stgtk-override-hint">'
+				. \esc_html__( 'Overrides still apply on Unchanged rows without tying them to the bulk Heading/Body font pickers.', 'stg-toolkit' )
+				. '</p>';
 
 			echo '</div>';
 			echo '</details>';

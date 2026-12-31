@@ -1,130 +1,29 @@
 <?php
 /**
- * Unit tests for Brand Styles Quick Font Editor, smart role defaults, and Kit Snapshot revert.
+ * Unit tests for Brand Styles Quick Font Editor, smart role defaults, Q1 Unchanged overrides,
+ * Kit Snapshot revert, and Brand_Styles_Module typography submission handling.
  *
  * @package STG_Toolkit
  */
 
 declare( strict_types=1 );
 
-$brand_dir = dirname( __DIR__, 2 ) . '/stg-toolkit/modules/brand-styles';
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__, 2 ) . '/' );
+}
 
-require_once $brand_dir . '/includes/interface-kit-adapter.php';
-require_once $brand_dir . '/includes/class-brand-styles-service.php';
-require_once $brand_dir . '/includes/class-brand-styles-page.php';
+$plugin_dir = dirname( __DIR__, 2 ) . '/stg-toolkit';
+$brand_dir  = $plugin_dir . '/modules/brand-styles';
 
+require_once $plugin_dir . '/includes/interface-module.php';
+require_once $plugin_dir . '/includes/class-module-manager.php';
+require_once $plugin_dir . '/includes/class-admin-page.php';
+require_once $brand_dir . '/module.php';
+require_once __DIR__ . '/helpers/class-fake-kit-adapter.php';
+
+use STG_Toolkit\Brand_Styles\Brand_Styles_Module;
 use STG_Toolkit\Brand_Styles\Brand_Styles_Page;
 use STG_Toolkit\Brand_Styles\Brand_Styles_Service;
-use STG_Toolkit\Brand_Styles\Kit_Adapter_Interface;
-
-/**
- * In-memory Kit adapter stub with call-order tracking for typography unit tests.
- */
-class STGTK_Fonts_Test_Kit_Adapter implements Kit_Adapter_Interface {
-	/**
-	 * @var bool
-	 */
-	public $available = true;
-
-	/**
-	 * @var array<string, mixed>|null
-	 */
-	public $settings;
-
-	/**
-	 * @var array<string, mixed>|null
-	 */
-	public $snapshot = null;
-
-	/**
-	 * @var int
-	 */
-	public $save_kit_calls = 0;
-
-	/**
-	 * @var int
-	 */
-	public $save_snapshot_calls = 0;
-
-	/**
-	 * @var int
-	 */
-	public $clear_cache_calls = 0;
-
-	/**
-	 * @var array<int, string>
-	 */
-	public $call_log = array();
-
-	/**
-	 * @param array<string, mixed>|null $settings Initial kit settings.
-	 */
-	public function __construct( ?array $settings = null ) {
-		$this->settings = $settings;
-	}
-
-	/**
-	 * @return bool
-	 */
-	public function is_available(): bool {
-		return $this->available;
-	}
-
-	/**
-	 * @return array<string, mixed>|null
-	 */
-	public function get_kit_settings(): ?array {
-		return $this->settings;
-	}
-
-	/**
-	 * @param array<string, mixed> $settings New settings.
-	 * @return bool
-	 */
-	public function save_kit_settings( array $settings ): bool {
-		$this->save_kit_calls++;
-		$this->call_log[] = 'save_kit_settings';
-		$this->settings   = $settings;
-		return true;
-	}
-
-	/**
-	 * @return array<string, mixed>|null
-	 */
-	public function get_snapshot(): ?array {
-		return $this->snapshot;
-	}
-
-	/**
-	 * @param array<string, mixed> $snapshot Snapshot data.
-	 * @return bool
-	 */
-	public function save_snapshot( array $snapshot ): bool {
-		$this->save_snapshot_calls++;
-		$this->call_log[] = 'save_snapshot';
-		$this->snapshot   = $snapshot;
-		return true;
-	}
-
-	/**
-	 * @return void
-	 */
-	public function clear_css_cache(): void {
-		$this->clear_cache_calls++;
-		$this->call_log[] = 'clear_css_cache';
-	}
-
-	/**
-	 * @return array<string, array<int, string>>
-	 */
-	public function get_available_fonts(): array {
-		return array(
-			'google' => array( 'Inter', 'Merriweather', 'Playfair Display', 'Roboto' ),
-			'system' => array( 'Arial', 'Georgia' ),
-			'custom' => array( 'STG Custom Sans' ),
-		);
-	}
-}
 
 /**
  * Helper to build a realistic STG template Active Kit with colors and typography.
@@ -288,7 +187,7 @@ function stgtk_make_stg_typography_kit(): array {
 stgtk_test(
 	'classifies all 14 STG template presets, fallbacks, and unknown presets case-insensitively',
 	function (): void {
-		$service = new Brand_Styles_Service( new STGTK_Fonts_Test_Kit_Adapter( array() ) );
+		$service = new Brand_Styles_Service( new STGTK_Fake_Kit_Adapter( array() ) );
 
 		$heading_titles = array(
 			'H1',
@@ -344,7 +243,7 @@ stgtk_test(
 stgtk_test(
 	'loads normalized typography presets from system_typography and custom_typography preserving font_size shape',
 	function (): void {
-		$adapter = new STGTK_Fonts_Test_Kit_Adapter( stgtk_make_stg_typography_kit() );
+		$adapter = new STGTK_Fake_Kit_Adapter( stgtk_make_stg_typography_kit() );
 		$service = new Brand_Styles_Service( $adapter );
 
 		$presets = $service->get_typography_presets();
@@ -385,7 +284,7 @@ stgtk_test(
 	'bulk Heading and Body fonts update mapped presets across both buckets and preserve unrelated properties',
 	function (): void {
 		$initial = stgtk_make_stg_typography_kit();
-		$adapter = new STGTK_Fonts_Test_Kit_Adapter( $initial );
+		$adapter = new STGTK_Fake_Kit_Adapter( $initial );
 		$service = new Brand_Styles_Service( $adapter );
 
 		$presets_payload = array();
@@ -434,16 +333,19 @@ stgtk_test(
 		stgtk_assert_same( $initial['custom_typography'][4]['typography_line_height'], $adapter->settings['custom_typography'][4]['typography_line_height'] );
 		stgtk_assert_same( 'Inter', $adapter->settings['custom_typography'][7]['typography_font_family'] ); // anchor.
 
-		// Unknown preset defaulted to unchanged remains strictly identical.
+		// Untouched unknown preset defaulted to unchanged remains strictly identical.
 		stgtk_assert_same( $initial['custom_typography'][8], $adapter->settings['custom_typography'][8] );
 	}
 );
 
 stgtk_test(
-	'supports per-preset role reassignment, font family override, weight override, and size override while keeping unchanged strictly untouched',
+	'Q1: applies explicit per-preset overrides even on Unchanged rows while keeping untouched Unchanged rows strictly unmodified',
 	function (): void {
 		$initial = stgtk_make_stg_typography_kit();
-		$adapter = new STGTK_Fonts_Test_Kit_Adapter( $initial );
+		// Clear typography_typography on h2 to verify setting 'custom' when modifying an Unchanged preset.
+		unset( $initial['custom_typography'][1]['typography_typography'] );
+
+		$adapter = new STGTK_Fake_Kit_Adapter( $initial );
 		$service = new Brand_Styles_Service( $adapter );
 
 		$result = $service->save_typography(
@@ -461,10 +363,11 @@ stgtk_test(
 						),
 					),
 					'custom_typography:1' => array(
-						'role' => 'unchanged',
-						// Even with override values passed, unchanged strictly leaves preset untouched.
-						'font_family' => 'Arial',
+						'role'        => 'unchanged',
 						'font_weight' => '900',
+					),
+					'custom_typography:2' => array(
+						'role' => 'unchanged',
 					),
 					'custom_typography:8' => array(
 						'role' => 'body',
@@ -474,7 +377,7 @@ stgtk_test(
 		);
 
 		stgtk_assert_true( $result['ok'], 'Expected save_typography to succeed: ' . $result['error'] );
-		stgtk_assert_same( 2, $result['updated'] );
+		stgtk_assert_same( 3, $result['updated'] );
 
 		$saved_h1 = $adapter->settings['custom_typography'][0];
 		stgtk_assert_same( 'Merriweather', $saved_h1['typography_font_family'] );
@@ -489,8 +392,15 @@ stgtk_test(
 		);
 		stgtk_assert_same( $initial['custom_typography'][0]['typography_line_height'], $saved_h1['typography_line_height'] );
 
-		// H2 marked unchanged remains strictly identical.
-		stgtk_assert_same( $initial['custom_typography'][1], $adapter->settings['custom_typography'][1] );
+		// H2 marked unchanged WITH explicit weight override updates ONLY weight & sets typography_typography=custom; ignores bulk font.
+		$saved_h2 = $adapter->settings['custom_typography'][1];
+		stgtk_assert_same( 'Lora', $saved_h2['typography_font_family'] );
+		stgtk_assert_same( '900', $saved_h2['typography_font_weight'] );
+		stgtk_assert_same( 'custom', $saved_h2['typography_typography'] );
+		stgtk_assert_same( $initial['custom_typography'][1]['typography_font_size'], $saved_h2['typography_font_size'] );
+
+		// Display 1 marked unchanged with NO overrides remains strictly identical.
+		stgtk_assert_same( $initial['custom_typography'][2], $adapter->settings['custom_typography'][2] );
 
 		// Previously unknown Monospace Badge reassigned to body gets Inter.
 		stgtk_assert_same( 'Inter', $adapter->settings['custom_typography'][8]['typography_font_family'] );
@@ -498,10 +408,38 @@ stgtk_test(
 );
 
 stgtk_test(
+	'treats numerically equal font sizes ("42.0" vs 42) as unchanged',
+	function (): void {
+		$adapter = new STGTK_Fake_Kit_Adapter( stgtk_make_stg_typography_kit() );
+		$service = new Brand_Styles_Service( $adapter );
+
+		$result = $service->save_typography(
+			array(
+				'heading_font' => '',
+				'body_font'    => '',
+				'presets'      => array(
+					'system_typography:0' => array(
+						'role'      => 'unchanged',
+						'font_size' => array(
+							'size' => '42.0',
+							'unit' => 'px',
+						),
+					),
+				),
+			)
+		);
+
+		stgtk_assert_false( $result['ok'] );
+		stgtk_assert_same( 0, $adapter->save_snapshot_calls );
+		stgtk_assert_same( 0, $adapter->save_kit_calls );
+	}
+);
+
+stgtk_test(
 	'captures Kit Snapshot before write, reverts exact prior typography and colors, and flushes cache on both',
 	function (): void {
 		$initial = stgtk_make_stg_typography_kit();
-		$adapter = new STGTK_Fonts_Test_Kit_Adapter( $initial );
+		$adapter = new STGTK_Fake_Kit_Adapter( $initial );
 		$service = new Brand_Styles_Service( $adapter );
 
 		$save_result = $service->save_typography(
@@ -545,7 +483,7 @@ stgtk_test(
 	'returns graceful errors without saving snapshot or clearing cache when unavailable or nothing modifies presets',
 	function (): void {
 		// Unavailable adapter.
-		$unavailable            = new STGTK_Fonts_Test_Kit_Adapter( stgtk_make_stg_typography_kit() );
+		$unavailable            = new STGTK_Fake_Kit_Adapter( stgtk_make_stg_typography_kit() );
 		$unavailable->available = false;
 		$service_unavail        = new Brand_Styles_Service( $unavailable );
 
@@ -561,7 +499,7 @@ stgtk_test(
 		stgtk_assert_same( 0, $unavailable->clear_cache_calls );
 
 		// Empty presets.
-		$empty_adapter = new STGTK_Fonts_Test_Kit_Adapter( stgtk_make_stg_typography_kit() );
+		$empty_adapter = new STGTK_Fake_Kit_Adapter( stgtk_make_stg_typography_kit() );
 		$service_empty = new Brand_Styles_Service( $empty_adapter );
 
 		$res_empty = $service_empty->save_typography(
@@ -575,7 +513,7 @@ stgtk_test(
 		stgtk_assert_same( 0, $empty_adapter->save_kit_calls );
 		stgtk_assert_same( 0, $empty_adapter->clear_cache_calls );
 
-		// All presets marked unchanged.
+		// All presets marked unchanged with no overrides.
 		$res_unchanged = $service_empty->save_typography(
 			array(
 				'heading_font' => 'Playfair Display',
@@ -587,6 +525,7 @@ stgtk_test(
 			)
 		);
 		stgtk_assert_false( $res_unchanged['ok'] );
+		stgtk_assert_contains( 'Unchanged', $res_unchanged['error'] );
 		stgtk_assert_same( 0, $empty_adapter->save_snapshot_calls );
 		stgtk_assert_same( 0, $empty_adapter->save_kit_calls );
 		stgtk_assert_same( 0, $empty_adapter->clear_cache_calls );
@@ -605,5 +544,48 @@ stgtk_test(
 		stgtk_assert_same( 0, $empty_adapter->save_snapshot_calls );
 		stgtk_assert_same( 0, $empty_adapter->save_kit_calls );
 		stgtk_assert_same( 0, $empty_adapter->clear_cache_calls );
+	}
+);
+
+stgtk_test(
+	'Brand_Styles_Module::handle_submission sanitizes and applies typography submissions',
+	function (): void {
+		$adapter = new STGTK_Fake_Kit_Adapter( stgtk_make_stg_typography_kit() );
+		$module  = new Brand_Styles_Module( new Brand_Styles_Service( $adapter ) );
+
+		$flash = $module->handle_submission(
+			Brand_Styles_Page::SAVE_FONTS_ACTION,
+			array(
+				'stgtk_heading_font'       => '  Playfair Display  ',
+				'stgtk_body_font'          => 'Inter',
+				'stgtk_typography_presets' => array(
+					'custom_typography:0' => array(
+						'group'       => 'custom_typography',
+						'index'       => '0',
+						'role'        => 'HEADING',
+						'font_family' => '',
+						'font_weight' => '800',
+						'font_size'   => array(
+							'size' => '60',
+							'unit' => 'px',
+						),
+					),
+					'custom_typography:8' => array(
+						'group'       => 'custom_typography',
+						'index'       => '8',
+						'role'        => 'unchanged',
+						'font_family' => 'Merriweather',
+					),
+				),
+			)
+		);
+
+		stgtk_assert_same( 'fonts_saved', $flash['status'] );
+		stgtk_assert_same( 2, $flash['updated'] );
+		stgtk_assert_same( '', $flash['error'] );
+		stgtk_assert_same( 'Playfair Display', $adapter->settings['custom_typography'][0]['typography_font_family'] );
+		stgtk_assert_same( '800', $adapter->settings['custom_typography'][0]['typography_font_weight'] );
+		stgtk_assert_same( 60, $adapter->settings['custom_typography'][0]['typography_font_size']['size'] );
+		stgtk_assert_same( 'Merriweather', $adapter->settings['custom_typography'][8]['typography_font_family'] );
 	}
 );

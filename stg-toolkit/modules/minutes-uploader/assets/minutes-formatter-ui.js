@@ -1,19 +1,11 @@
 /*
  * STG Toolkit — Minutes Formatter UI
  *
- * Mounts inside the Minutes Uploader modal via window.STGTK_MinutesModal.registerFormatter
- * and uses window.STGTK_MinutesFormatter for parsing, pairing, Needs Date review,
- * meeting labels, and per-year/flat HTML generation.
+ * Thin view over window.STGTK_MinutesFormatter.createMinutesSession().
+ * Mounted directly inside the Minutes tab by minutes-uploader.js.
  */
 (function (window, document) {
 	'use strict';
-
-	function getDedupeKey(item) {
-		if (item && item.id) {
-			return 'id:' + String(item.id);
-		}
-		return 'url:' + String(item && item.url ? item.url : '');
-	}
 
 	function pad2(num) {
 		var n = Number(num);
@@ -27,36 +19,29 @@
 		return String(item.year) + '-' + pad2(item.month) + '-' + pad2(item.day);
 	}
 
-	function compareDatedItems(a, b) {
-		if (a.year !== b.year) {
-			return a.year - b.year;
-		}
-		if (a.month !== b.month) {
-			return a.month - b.month;
-		}
-		if (a.day !== b.day) {
-			return a.day - b.day;
-		}
-		var labelA = String(a.label || '').trim().replace(/\s+/g, ' ').toLowerCase();
-		var labelB = String(b.label || '').trim().replace(/\s+/g, ' ').toLowerCase();
-		if (labelA !== labelB) {
-			return labelA < labelB ? -1 : 1;
-		}
-		var typeA = a.type === 'Agenda' ? 1 : 0;
-		var typeB = b.type === 'Agenda' ? 1 : 0;
-		if (typeA !== typeB) {
-			return typeA - typeB;
-		}
-		var fileA = String(a.filename || '').toLowerCase();
-		var fileB = String(b.filename || '').toLowerCase();
-		if (fileA !== fileB) {
-			return fileA < fileB ? -1 : 1;
-		}
-		return 0;
-	}
-
 	function pluralize(count, singular, plural) {
 		return count === 1 ? singular : plural;
+	}
+
+	function getSnapshotSignature(snapshot) {
+		if (!snapshot || !Array.isArray(snapshot.yearGroups)) {
+			return '';
+		}
+		var parts = [];
+		for (var i = 0; i < snapshot.yearGroups.length; i++) {
+			var group = snapshot.yearGroups[i];
+			for (var j = 0; j < group.entries.length; j++) {
+				var entry = group.entries[j];
+				parts.push([
+					entry.year,
+					entry.month,
+					entry.day,
+					entry.minutes ? (entry.minutes.key || '') : '',
+					entry.agenda ? (entry.agenda.key || '') : ''
+				].join(':'));
+			}
+		}
+		return parts.join('|');
 	}
 
 	function createTypeSelect(item, onChange) {
@@ -93,25 +78,23 @@
 		input.addEventListener('input', function () {
 			onInput(input.value);
 		});
-		input.addEventListener('change', function () {
-			onChange(input.value);
-		});
+		if (typeof onChange === 'function') {
+			input.addEventListener('change', function () {
+				onChange(input.value);
+			});
+		}
 
 		return input;
 	}
 
-	function createDateInput(item, onChange, onValidInput) {
+	function createDateInput(item, onChange) {
 		var input = document.createElement('input');
 		input.type = 'date';
 		input.className = 'stgtk-formatter-date-input';
 		input.value = toIsoDate(item);
 		input.setAttribute('aria-label', 'Date for ' + (item.filename || 'file'));
 
-		if (typeof onValidInput === 'function') {
-			input.addEventListener('input', function () {
-				onValidInput(input.value);
-			});
-		}
+		// Bind on change only so Needs Date rows never vanish mid-typing.
 		input.addEventListener('change', function () {
 			onChange(input.value);
 		});
@@ -130,7 +113,7 @@
 			return;
 		}
 
-		if (!core) {
+		if (!core || typeof core.createMinutesSession !== 'function') {
 			var missingMsg = document.createElement('p');
 			missingMsg.className = 'stgtk-modal-status stgtk-is-error';
 			missingMsg.textContent = 'Minutes Formatter core script is not loaded.';
@@ -138,11 +121,11 @@
 			return;
 		}
 
-		var items = [];
-		var itemKeys = Object.create(null);
+		var session = core.createMinutesSession();
 		var expandedYears = Object.create(null);
 		var yearRefs = Object.create(null);
 		var allPreviewOpen = null;
+		var lastSnapshot = null;
 		var lastSortSignature = '';
 
 		/* Intro */
@@ -185,7 +168,7 @@
 
 		/* Empty state */
 		var emptyState = document.createElement('p');
-		emptyState.className = 'stgtk-fallback-empty stgtk-formatter-empty';
+		emptyState.className = 'stgtk-formatter-empty';
 		emptyState.textContent = 'No files selected yet.';
 		container.appendChild(emptyState);
 
@@ -239,49 +222,11 @@
 
 		container.appendChild(allPreviewDetails);
 
-		function getSortSignature() {
-			var entries = core.pairAndSortEntries(items);
-			var parts = [];
-			for (var i = 0; i < entries.length; i++) {
-				var entry = entries[i];
-				parts.push([
-					entry.year,
-					entry.month,
-					entry.day,
-					entry.minutes ? getDedupeKey(entry.minutes) : '',
-					entry.agenda ? getDedupeKey(entry.agenda) : ''
-				].join(':'));
-			}
-			return parts.join('|');
-		}
-
-		function replaceItem(currentItem, nextItem) {
-			var idx = items.indexOf(currentItem);
-			if (idx === -1) {
-				return false;
-			}
-			items[idx] = nextItem;
-			return true;
-		}
-
-		function removeItem(targetItem) {
-			var idx = items.indexOf(targetItem);
-			if (idx === -1) {
-				return;
-			}
-			var removed = items.splice(idx, 1)[0];
-			if (removed) {
-				delete itemKeys[getDedupeKey(removed)];
-			}
-			render();
-		}
-
-		function updatePreviewsInPlace() {
-			var partition = core.partitionItems(items);
-			var groups = core.groupEntriesByYear(items);
+		function updatePreviewsInPlace(snapshot) {
+			lastSnapshot = snapshot;
 			var groupMap = Object.create(null);
-			for (var i = 0; i < groups.length; i++) {
-				groupMap[groups[i].year] = groups[i];
+			for (var i = 0; i < snapshot.yearGroups.length; i++) {
+				groupMap[snapshot.yearGroups[i].year] = snapshot.yearGroups[i];
 			}
 
 			var yearKeys = Object.keys(yearRefs);
@@ -298,185 +243,23 @@
 				refs.previewOutput.value = group.html;
 			}
 
-			var flatHtml = core.formatMinutesHtml(items);
-			allPreviewOutput.value = flatHtml;
-			copyAllBtn.disabled = !flatHtml;
+			allPreviewOutput.value = snapshot.flatHtml;
+			copyAllBtn.disabled = !snapshot.copyAllPayload;
 
-			if (partition.needsDate.length > 0 && partition.dated.length > 0) {
+			if (snapshot.unresolvedCount > 0 && snapshot.yearGroups.length > 0) {
 				missingWarnBadge.hidden = false;
-				missingWarnBadge.textContent = partition.needsDate.length + ' ' + pluralize(partition.needsDate.length, 'file needs a date', 'files need dates');
+				missingWarnBadge.textContent = snapshot.unresolvedCount + ' ' + pluralize(snapshot.unresolvedCount, 'file needs a date', 'files need dates');
 			} else {
 				missingWarnBadge.hidden = true;
 				missingWarnBadge.textContent = '';
 			}
 		}
 
-		function renderNeedsDateRow(item) {
-			var currentItem = item;
-			var row = document.createElement('li');
-			row.className = 'stgtk-formatter-row stgtk-is-needs-date';
-
-			var meta = document.createElement('div');
-			meta.className = 'stgtk-formatter-meta';
-
-			var filenameEl = document.createElement('span');
-			filenameEl.className = 'stgtk-formatter-filename';
-			filenameEl.textContent = currentItem.filename || currentItem.title || currentItem.url;
-			meta.appendChild(filenameEl);
-
-			var dateEl = document.createElement('span');
-			dateEl.className = 'stgtk-formatter-date stgtk-is-missing';
-			dateEl.textContent = 'Missing date';
-			meta.appendChild(dateEl);
-
-			row.appendChild(meta);
-
-			var controls = document.createElement('div');
-			controls.className = 'stgtk-formatter-controls';
-
-			var moved = false;
-			function tryApplyDate(rawValue) {
-				if (moved) {
-					return;
-				}
-				var updated = core.applyManualDate(currentItem, rawValue);
-				if (!updated.needsDate && replaceItem(currentItem, updated)) {
-					moved = true;
-					currentItem = updated;
-					render();
-				}
-			}
-
-			var dateInput = createDateInput(
-				currentItem,
-				tryApplyDate,
-				tryApplyDate
-			);
-			controls.appendChild(dateInput);
-
-			var typeSelect = createTypeSelect(currentItem, function (nextType) {
-				var updated = core.updateItemMetadata(currentItem, { type: nextType });
-				if (replaceItem(currentItem, updated)) {
-					currentItem = updated;
-				}
-			});
-			controls.appendChild(typeSelect);
-
-			var labelInput = createLabelInput(
-				currentItem,
-				function (nextLabel) {
-					var updated = core.updateItemMetadata(currentItem, { label: nextLabel });
-					if (replaceItem(currentItem, updated)) {
-						currentItem = updated;
-					}
-				},
-				function (nextLabel) {
-					var updated = core.updateItemMetadata(currentItem, { label: nextLabel });
-					if (replaceItem(currentItem, updated)) {
-						currentItem = updated;
-					}
-				}
-			);
-			controls.appendChild(labelInput);
-
-			var removeBtn = document.createElement('button');
-			removeBtn.type = 'button';
-			removeBtn.className = 'stgtk-btn stgtk-btn-secondary stgtk-formatter-remove-btn';
-			removeBtn.textContent = 'Skip / Remove';
-			removeBtn.setAttribute('aria-label', 'Skip or remove ' + (currentItem.filename || 'file'));
-			removeBtn.addEventListener('click', function () {
-				removeItem(currentItem);
-			});
-			controls.appendChild(removeBtn);
-
-			row.appendChild(controls);
-			return row;
-		}
-
-		function renderDatedRow(item) {
-			var currentItem = item;
-			var row = document.createElement('li');
-			row.className = 'stgtk-formatter-row';
-
-			var meta = document.createElement('div');
-			meta.className = 'stgtk-formatter-meta';
-
-			var filenameEl = document.createElement('span');
-			filenameEl.className = 'stgtk-formatter-filename';
-			filenameEl.textContent = currentItem.filename || currentItem.title || currentItem.url;
-			meta.appendChild(filenameEl);
-
-			var dateEl = document.createElement('span');
-			dateEl.className = 'stgtk-formatter-date';
-			dateEl.textContent = core.formatFullDate(currentItem.year, currentItem.month, currentItem.day, currentItem.label);
-			meta.appendChild(dateEl);
-
-			row.appendChild(meta);
-
-			var controls = document.createElement('div');
-			controls.className = 'stgtk-formatter-controls';
-
-			var dateInput = createDateInput(currentItem, function (rawValue) {
-				var updated = core.updateItemMetadata(currentItem, { date: rawValue });
-				if (replaceItem(currentItem, updated)) {
-					currentItem = updated;
-					render();
-				}
-			});
-			controls.appendChild(dateInput);
-
-			var typeSelect = createTypeSelect(currentItem, function (nextType) {
-				var updated = core.updateItemMetadata(currentItem, { type: nextType });
-				if (replaceItem(currentItem, updated)) {
-					currentItem = updated;
-					render();
-				}
-			});
-			controls.appendChild(typeSelect);
-
-			var labelInput = createLabelInput(
-				currentItem,
-				function (nextLabel) {
-					var updated = core.updateItemMetadata(currentItem, { label: nextLabel });
-					if (replaceItem(currentItem, updated)) {
-						currentItem = updated;
-						dateEl.textContent = core.formatFullDate(currentItem.year, currentItem.month, currentItem.day, currentItem.label);
-						updatePreviewsInPlace();
-					}
-				},
-				function (nextLabel) {
-					var updated = core.updateItemMetadata(currentItem, { label: nextLabel });
-					if (replaceItem(currentItem, updated)) {
-						currentItem = updated;
-						dateEl.textContent = core.formatFullDate(currentItem.year, currentItem.month, currentItem.day, currentItem.label);
-						updatePreviewsInPlace();
-						if (getSortSignature() !== lastSortSignature) {
-							window.setTimeout(render, 0);
-						}
-					}
-				}
-			);
-			controls.appendChild(labelInput);
-
-			var removeBtn = document.createElement('button');
-			removeBtn.type = 'button';
-			removeBtn.className = 'stgtk-btn stgtk-btn-secondary stgtk-formatter-remove-btn';
-			removeBtn.textContent = 'Remove';
-			removeBtn.setAttribute('aria-label', 'Remove ' + (currentItem.filename || 'file'));
-			removeBtn.addEventListener('click', function () {
-				removeItem(currentItem);
-			});
-			controls.appendChild(removeBtn);
-
-			row.appendChild(controls);
-			return row;
-		}
-
-		function copyHtmlWithFeedback(html, message, fallbackTextarea) {
-			if (!html || typeof copyText !== 'function') {
+		function copyHtmlWithFeedback(payload, fallbackTextarea) {
+			if (!payload || !payload.text || typeof copyText !== 'function') {
 				return;
 			}
-			copyText(html, message).then(function (copied) {
+			copyText(payload.text, payload.toastMessage).then(function (copied) {
 				if (!copied && fallbackTextarea) {
 					if (fallbackTextarea.closest) {
 						var details = fallbackTextarea.closest('details');
@@ -490,6 +273,129 @@
 			});
 		}
 
+		function renderNeedsDateRow(item) {
+			var itemKey = item.key;
+			var row = document.createElement('li');
+			row.className = 'stgtk-formatter-row stgtk-is-needs-date';
+
+			var meta = document.createElement('div');
+			meta.className = 'stgtk-formatter-meta';
+
+			var filenameEl = document.createElement('span');
+			filenameEl.className = 'stgtk-formatter-filename';
+			filenameEl.textContent = item.filename || item.title || item.url;
+			meta.appendChild(filenameEl);
+
+			var dateEl = document.createElement('span');
+			dateEl.className = 'stgtk-formatter-date stgtk-is-missing';
+			dateEl.textContent = 'Missing date';
+			meta.appendChild(dateEl);
+
+			row.appendChild(meta);
+
+			var controls = document.createElement('div');
+			controls.className = 'stgtk-formatter-controls';
+
+			controls.appendChild(createDateInput(item, function (rawValue) {
+				var updated = session.setDate(itemKey, rawValue);
+				if (updated && !updated.needsDate) {
+					render();
+				}
+			}));
+
+			controls.appendChild(createTypeSelect(item, function (nextType) {
+				session.setType(itemKey, nextType);
+			}));
+
+			controls.appendChild(createLabelInput(item, function (nextLabel) {
+				session.setLabel(itemKey, nextLabel);
+			}));
+
+			var removeBtn = document.createElement('button');
+			removeBtn.type = 'button';
+			removeBtn.className = 'stgtk-btn stgtk-btn-secondary stgtk-formatter-remove-btn';
+			removeBtn.textContent = 'Skip / Remove';
+			removeBtn.setAttribute('aria-label', 'Skip or remove ' + (item.filename || 'file'));
+			removeBtn.addEventListener('click', function () {
+				session.removeItem(itemKey);
+				render();
+			});
+			controls.appendChild(removeBtn);
+
+			row.appendChild(controls);
+			return row;
+		}
+
+		function renderDatedRow(item) {
+			var itemKey = item.key;
+			var row = document.createElement('li');
+			row.className = 'stgtk-formatter-row';
+
+			var meta = document.createElement('div');
+			meta.className = 'stgtk-formatter-meta';
+
+			var filenameEl = document.createElement('span');
+			filenameEl.className = 'stgtk-formatter-filename';
+			filenameEl.textContent = item.filename || item.title || item.url;
+			meta.appendChild(filenameEl);
+
+			var dateEl = document.createElement('span');
+			dateEl.className = 'stgtk-formatter-date';
+			dateEl.textContent = core.formatFullDate(item.year, item.month, item.day, item.label);
+			meta.appendChild(dateEl);
+
+			row.appendChild(meta);
+
+			var controls = document.createElement('div');
+			controls.className = 'stgtk-formatter-controls';
+
+			controls.appendChild(createDateInput(item, function (rawValue) {
+				session.setDate(itemKey, rawValue);
+				render();
+			}));
+
+			controls.appendChild(createTypeSelect(item, function (nextType) {
+				session.setType(itemKey, nextType);
+				render();
+			}));
+
+			controls.appendChild(createLabelInput(
+				item,
+				function (nextLabel) {
+					var updated = session.setLabel(itemKey, nextLabel);
+					if (updated) {
+						dateEl.textContent = core.formatFullDate(updated.year, updated.month, updated.day, updated.label);
+						updatePreviewsInPlace(session.getSnapshot());
+					}
+				},
+				function (nextLabel) {
+					var updated = session.setLabel(itemKey, nextLabel);
+					if (updated) {
+						dateEl.textContent = core.formatFullDate(updated.year, updated.month, updated.day, updated.label);
+						var snapshot = session.getSnapshot();
+						updatePreviewsInPlace(snapshot);
+						if (getSnapshotSignature(snapshot) !== lastSortSignature) {
+							window.setTimeout(render, 0);
+						}
+					}
+				}
+			));
+
+			var removeBtn = document.createElement('button');
+			removeBtn.type = 'button';
+			removeBtn.className = 'stgtk-btn stgtk-btn-secondary stgtk-formatter-remove-btn';
+			removeBtn.textContent = 'Remove';
+			removeBtn.setAttribute('aria-label', 'Remove ' + (item.filename || 'file'));
+			removeBtn.addEventListener('click', function () {
+				session.removeItem(itemKey);
+				render();
+			});
+			controls.appendChild(removeBtn);
+
+			row.appendChild(controls);
+			return row;
+		}
+
 		function render() {
 			while (needsDateList.firstChild) {
 				needsDateList.removeChild(needsDateList.firstChild);
@@ -499,17 +405,14 @@
 			}
 			yearRefs = Object.create(null);
 
-			var partition = core.partitionItems(items);
-			var needsDateItems = partition.needsDate;
-			var datedItems = partition.dated;
-			var groups = core.groupEntriesByYear(datedItems);
-			var flatHtml = core.formatMinutesHtml(datedItems);
-			lastSortSignature = getSortSignature();
+			var snapshot = session.getSnapshot();
+			lastSnapshot = snapshot;
+			lastSortSignature = getSnapshotSignature(snapshot);
 
-			clearBtn.disabled = items.length === 0;
-			copyAllBtn.disabled = !flatHtml;
+			clearBtn.disabled = snapshot.items.length === 0;
+			copyAllBtn.disabled = !snapshot.copyAllPayload;
 
-			if (items.length === 0) {
+			if (snapshot.items.length === 0) {
 				emptyState.hidden = false;
 				needsDateSection.hidden = true;
 				yearsContainer.hidden = true;
@@ -521,39 +424,30 @@
 
 			emptyState.hidden = true;
 
-			if (needsDateItems.length > 0) {
+			if (snapshot.unresolvedCount > 0) {
 				needsDateSection.hidden = false;
-				needsDateHeading.textContent = 'Needs Date (' + needsDateItems.length + ')';
-				needsDateBanner.textContent = needsDateItems.length + ' ' + pluralize(needsDateItems.length, 'file needs', 'files need') + ' a date before copying a complete list.';
+				needsDateHeading.textContent = 'Needs Date (' + snapshot.unresolvedCount + ')';
+				needsDateBanner.textContent = snapshot.unresolvedCount + ' ' + pluralize(snapshot.unresolvedCount, 'file needs', 'files need') + ' a date before copying a complete list.';
 
-				for (var n = 0; n < needsDateItems.length; n++) {
-					needsDateList.appendChild(renderNeedsDateRow(needsDateItems[n]));
+				for (var n = 0; n < snapshot.needsDate.length; n++) {
+					needsDateList.appendChild(renderNeedsDateRow(snapshot.needsDate[n]));
 				}
 			} else {
 				needsDateSection.hidden = true;
 			}
 
-			if (needsDateItems.length > 0 && datedItems.length > 0) {
+			if (snapshot.unresolvedCount > 0 && snapshot.yearGroups.length > 0) {
 				missingWarnBadge.hidden = false;
-				missingWarnBadge.textContent = needsDateItems.length + ' ' + pluralize(needsDateItems.length, 'file needs a date', 'files need dates');
+				missingWarnBadge.textContent = snapshot.unresolvedCount + ' ' + pluralize(snapshot.unresolvedCount, 'file needs a date', 'files need dates');
 			} else {
 				missingWarnBadge.hidden = true;
 				missingWarnBadge.textContent = '';
 			}
 
-			var itemsByYear = Object.create(null);
-			for (var d = 0; d < datedItems.length; d++) {
-				var datedItem = datedItems[d];
-				if (!itemsByYear[datedItem.year]) {
-					itemsByYear[datedItem.year] = [];
-				}
-				itemsByYear[datedItem.year].push(datedItem);
-			}
-
-			if (groups.length > 0) {
+			if (snapshot.yearGroups.length > 0) {
 				yearsContainer.hidden = false;
 
-				for (var g = 0; g < groups.length; g++) {
+				for (var g = 0; g < snapshot.yearGroups.length; g++) {
 					(function (group) {
 						var card = document.createElement('section');
 						card.className = 'stgtk-year-card';
@@ -590,9 +484,8 @@
 
 						var yearList = document.createElement('ul');
 						yearList.className = 'stgtk-formatter-list';
-						var yearSourceItems = (itemsByYear[group.year] || []).slice().sort(compareDatedItems);
-						for (var r = 0; r < yearSourceItems.length; r++) {
-							yearList.appendChild(renderDatedRow(yearSourceItems[r]));
+						for (var r = 0; r < group.sourceItems.length; r++) {
+							yearList.appendChild(renderDatedRow(group.sourceItems[r]));
 						}
 						card.appendChild(yearList);
 
@@ -617,19 +510,8 @@
 						card.appendChild(previewDetails);
 
 						copyYearBtn.addEventListener('click', function () {
-							var latestGroups = core.groupEntriesByYear(items);
-							var currentGroup = null;
-							for (var i = 0; i < latestGroups.length; i++) {
-								if (latestGroups[i].year === group.year) {
-									currentGroup = latestGroups[i];
-									break;
-								}
-							}
-							if (!currentGroup || !currentGroup.html) {
-								return;
-							}
-							var message = 'Copied ' + currentGroup.entryCount + ' ' + currentGroup.year + ' minutes ' + pluralize(currentGroup.entryCount, 'entry', 'entries');
-							copyHtmlWithFeedback(currentGroup.html, message, previewOutput);
+							var payload = lastSnapshot ? lastSnapshot.getYearCopyPayload(group.year) : null;
+							copyHtmlWithFeedback(payload, previewOutput);
 						});
 
 						yearRefs[group.year] = {
@@ -639,12 +521,12 @@
 						};
 
 						yearsContainer.appendChild(card);
-					}(groups[g]));
+					}(snapshot.yearGroups[g]));
 				}
 
 				allPreviewDetails.hidden = false;
-				allPreviewOutput.value = flatHtml;
-				allPreviewDetails.open = allPreviewOpen === null ? groups.length === 1 : allPreviewOpen;
+				allPreviewOutput.value = snapshot.flatHtml;
+				allPreviewDetails.open = allPreviewOpen === null ? snapshot.yearGroups.length === 1 : allPreviewOpen;
 			} else {
 				yearsContainer.hidden = true;
 				allPreviewDetails.hidden = true;
@@ -660,17 +542,7 @@
 				if (!Array.isArray(selected) || selected.length === 0) {
 					return;
 				}
-				var added = 0;
-				for (var i = 0; i < selected.length; i++) {
-					var parsed = core.parseAttachment(selected[i]);
-					var key = getDedupeKey(parsed);
-					if (itemKeys[key]) {
-						continue;
-					}
-					itemKeys[key] = true;
-					items.push(parsed);
-					added += 1;
-				}
+				var added = session.addAttachments(selected);
 				render();
 				if (added > 0 && typeof showToast === 'function') {
 					showToast(added === 1 ? 'Added 1 file.' : 'Added ' + added + ' files.');
@@ -679,30 +551,20 @@
 		});
 
 		clearBtn.addEventListener('click', function () {
-			items = [];
-			itemKeys = Object.create(null);
+			session.clear();
 			expandedYears = Object.create(null);
 			allPreviewOpen = null;
 			render();
 		});
 
 		copyAllBtn.addEventListener('click', function () {
-			var partition = core.partitionItems(items);
-			var html = core.formatMinutesHtml(partition.dated);
-			if (!html) {
-				return;
-			}
-			var toastMsg = 'Formatted minutes HTML copied to clipboard';
-			if (partition.needsDate.length > 0) {
-				toastMsg = 'Copied HTML — note: ' + partition.needsDate.length + ' ' + pluralize(partition.needsDate.length, 'item still needs a date', 'items still need dates');
-			}
-			copyHtmlWithFeedback(html, toastMsg, allPreviewOutput);
+			copyHtmlWithFeedback(lastSnapshot ? lastSnapshot.copyAllPayload : null, allPreviewOutput);
 		});
 
 		render();
 	}
 
-	if (window.STGTK_MinutesModal && typeof window.STGTK_MinutesModal.registerFormatter === 'function') {
-		window.STGTK_MinutesModal.registerFormatter(mountFormatter);
-	}
+	window.STGTK_MinutesFormatterUI = {
+		mount: mountFormatter
+	};
 }(window, document));

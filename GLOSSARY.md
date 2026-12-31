@@ -35,3 +35,7 @@ _Avoid_: Minutes row, link item, accordion line
 **Advanced Accordion**:
 The Elementor accordion widget on a client site where formatted **Minutes** HTML is pasted.
 _Avoid_: Accordion block, toggle list
+
+**Accordion Snippet**:
+The self-contained CSS and JavaScript snippet copied from **STG Toolkit** and pasted onto a site page to style and enhance an **Advanced Accordion**.
+_Avoid_: Accordion block, inline script

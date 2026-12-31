@@ -167,3 +167,144 @@ test('applyOverrides applies valid overrides without mutating input ramp and ign
 	assert.equal(overridden['95'], original['95']);
 	assert.equal('99' in overridden, false);
 });
+
+test('getContrastTone matches PHP sRGB luminance threshold (> 0.58)', () => {
+	assert.equal(ColorRamp.getContrastTone('#0F1724'), 'dark');
+	assert.equal(ColorRamp.getContrastTone('#4D71B1'), 'dark');
+	assert.equal(ColorRamp.getContrastTone('#94A9D0'), 'light');
+	assert.equal(ColorRamp.getContrastTone('#F8F9FC'), 'light');
+	assert.equal(ColorRamp.getContrastTone('#fff'), 'light');
+	assert.equal(ColorRamp.getContrastTone('#000'), 'dark');
+	assert.equal(ColorRamp.getContrastTone('invalid'), 'dark');
+});
+
+test('createRampSession preserves manual overrides across base edits, clears on blank, and resets cleanly', () => {
+	const initial = ColorRamp.generateRamp('#0F1724');
+	const session = ColorRamp.createRampSession(initial);
+
+	// 1. Edit base shade 10.
+	const edit1 = session.setBaseHex('#031D30');
+	assert.equal(edit1.ok, true);
+	assert.equal(edit1.state.baseHex, '#031D30');
+	assert.deepEqual(edit1.state.overriddenSteps, []);
+	assert.equal(edit1.state.tones['10'], 'dark');
+	assert.equal(edit1.state.tones['98'], 'light');
+
+	// 2. Override step 40.
+	const overrideRes = session.setStepOverride('40', '#aa5500');
+	assert.equal(overrideRes.ok, true);
+	assert.equal(overrideRes.state.values['40'], '#AA5500');
+	assert.deepEqual(overrideRes.state.overriddenSteps, ['40']);
+
+	// Invalid override leaves state unchanged.
+	const badOverride = session.setStepOverride('40', 'not-hex');
+	assert.equal(badOverride.ok, false);
+	assert.equal(badOverride.state.values['40'], '#AA5500');
+
+	// 3. Edit base again — step 40 stays overridden while other steps regenerate.
+	const edit2 = session.setBaseHex('#223344');
+	const expected2 = ColorRamp.generateRamp('#223344');
+	assert.equal(edit2.ok, true);
+	assert.equal(edit2.state.values['40'], '#AA5500');
+	assert.equal(edit2.state.values['50'], expected2['50']);
+	assert.equal(edit2.state.values['90'], expected2['90']);
+	assert.deepEqual(edit2.state.overriddenSteps, ['40']);
+
+	// 4. Blank step 40 — clears override back to generated value.
+	const clearRes = session.setStepOverride('40', '   ');
+	assert.equal(clearRes.ok, true);
+	assert.equal(clearRes.state.values['40'], expected2['40']);
+	assert.deepEqual(clearRes.state.overriddenSteps, []);
+
+	// 5. Override multiple steps, then reset all.
+	session.setStepOverride('30', '#112233');
+	session.setStepOverride('70', '#AABBCC');
+	const resetState = session.resetOverrides();
+	assert.deepEqual(resetState.overriddenSteps, []);
+	assert.deepEqual(resetState.values, expected2);
+});
+
+test('deriveFontRowPreview handles Unchanged overrides (Q1), bulk fallbacks, and numeric size comparison', () => {
+	const bulk = { heading: 'Playfair Display', body: 'Inter' };
+
+	// Untouched Unchanged row ignores bulk fonts and produces no preview.
+	const untouched = ColorRamp.deriveFontRowPreview(
+		{
+			role: 'unchanged',
+			currentFont: 'Lora',
+			currentWeight: '600',
+			currentSize: '42',
+			currentUnit: 'px',
+		},
+		bulk
+	);
+	assert.equal(untouched.isUnchanged, true);
+	assert.equal(untouched.overrideCount, 0);
+	assert.equal(untouched.hasPendingChange, false);
+	assert.equal(untouched.previewText, '');
+
+	// Unchanged row WITH explicit override applies ONLY the override (ignores bulk fonts).
+	const unchangedOverride = ColorRamp.deriveFontRowPreview(
+		{
+			role: 'unchanged',
+			currentFont: 'Lora',
+			currentWeight: '600',
+			currentSize: '42',
+			currentUnit: 'px',
+			customWeight: '900',
+		},
+		bulk
+	);
+	assert.equal(unchangedOverride.isUnchanged, true);
+	assert.equal(unchangedOverride.overrideCount, 1);
+	assert.equal(unchangedOverride.hasPendingChange, true);
+	assert.equal(unchangedOverride.previewText, '\u2192 w900');
+	assert.equal(unchangedOverride.previewFont, 'Lora');
+
+	// Numeric size comparison: "42.0" equals "42" in the same unit.
+	const sameNumericSize = ColorRamp.deriveFontRowPreview(
+		{
+			role: 'unchanged',
+			currentFont: 'Lora',
+			currentWeight: '600',
+			currentSize: '42',
+			currentUnit: 'px',
+			customSize: '42.0',
+			customUnit: 'px',
+		},
+		bulk
+	);
+	assert.equal(sameNumericSize.overrideCount, 1);
+	assert.equal(sameNumericSize.hasPendingChange, false);
+	assert.equal(sameNumericSize.previewText, '');
+
+	// Different unit triggers pending change even when numeric value matches.
+	const diffUnit = ColorRamp.deriveFontRowPreview(
+		{
+			role: 'unchanged',
+			currentFont: 'Lora',
+			currentSize: '42',
+			currentUnit: 'px',
+			customSize: '42',
+			customUnit: 'rem',
+		},
+		bulk
+	);
+	assert.equal(diffUnit.hasPendingChange, true);
+	assert.equal(diffUnit.previewText, '\u2192 42rem');
+
+	// Heading role falls back to bulk heading font when customFamily is blank.
+	const headingBulk = ColorRamp.deriveFontRowPreview(
+		{
+			role: 'heading',
+			currentFont: 'Montserrat',
+			currentSize: '42',
+			currentUnit: 'px',
+		},
+		bulk
+	);
+	assert.equal(headingBulk.isUnchanged, false);
+	assert.equal(headingBulk.hasPendingChange, true);
+	assert.equal(headingBulk.previewText, '\u2192 Playfair Display');
+	assert.equal(headingBulk.previewFont, 'Playfair Display');
+});

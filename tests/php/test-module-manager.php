@@ -209,7 +209,7 @@ stgtk_test(
 		$manager->register( new STGTK_Test_Module( 'brand-styles' ) );
 		$manager->register( new STGTK_Test_Module( 'minutes' ) );
 
-		$manager->set_enabled( 'minutes', false );
+		$manager->set_states( array( 'minutes' => false ) );
 		stgtk_assert_true( $manager->is_enabled( 'brand-styles' ) );
 		stgtk_assert_false( $manager->is_enabled( 'minutes' ) );
 		stgtk_assert_same( array( 'minutes' => false ), $store['stgtk_enabled_modules'] );
@@ -266,7 +266,8 @@ stgtk_test(
 		stgtk_assert_same( 1, $brand->boot_count );
 		stgtk_assert_same( 0, $minutes->boot_count );
 
-		$manager->set_enabled( 'brand-styles', false );
+		$manager->set_states( array( 'brand-styles' => false ) );
+		stgtk_assert_false( $manager->is_enabled( 'brand-styles' ) );
 		stgtk_assert_same(
 			array( array( 'id' => 'snap-1', 'colors' => array( '#112233' ) ) ),
 			$store['stgtk_kit_snapshots']
@@ -276,18 +277,39 @@ stgtk_test(
 );
 
 stgtk_test(
-	'stg-toolkit.php contains no frontend enqueue hooks',
+	'no PHP file under stg-toolkit contains frontend hooks',
 	function () use ( $plugin_dir ): void {
-		$bootstrap = file_get_contents( $plugin_dir . '/stg-toolkit.php' );
-		stgtk_assert_true( is_string( $bootstrap ) && '' !== $bootstrap, 'Failed to read stg-toolkit.php' );
+		$forbidden = array(
+			'wp_enqueue_scripts',
+			'wp_head',
+			'wp_footer',
+			'template_redirect',
+			'elementor/frontend/',
+		);
 
-		$forbidden = array( 'wp_enqueue_scripts', 'wp_head', 'wp_footer' );
-		foreach ( $forbidden as $hook ) {
-			stgtk_assert_false(
-				false !== strpos( $bootstrap, $hook ),
-				'Forbidden frontend hook found in stg-toolkit.php: ' . $hook
-			);
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $plugin_dir, FilesystemIterator::SKIP_DOTS )
+		);
+
+		$scanned = 0;
+		foreach ( $iterator as $file ) {
+			if ( ! $file->isFile() || 'php' !== strtolower( $file->getExtension() ) ) {
+				continue;
+			}
+			$scanned++;
+			$path    = $file->getPathname();
+			$content = file_get_contents( $path );
+			stgtk_assert_true( is_string( $content ), 'Failed to read PHP file: ' . $path );
+
+			foreach ( $forbidden as $hook ) {
+				stgtk_assert_false(
+					false !== strpos( $content, $hook ),
+					'Forbidden frontend hook "' . $hook . '" found in ' . $path
+				);
+			}
 		}
+
+		stgtk_assert_true( $scanned > 0, 'Expected to scan at least one PHP file under stg-toolkit/' );
 	}
 );
 
@@ -323,10 +345,9 @@ stgtk_test(
 		stgtk_assert_same( 0, $minutes->boot_count );
 		stgtk_assert_false( $manager->is_enabled( 'ghost-module' ) );
 
-		$manager->set_enabled( 'ghost-module', true );
 		$manager->set_states(
 			array(
-				'ghost-module' => false,
+				'ghost-module' => true,
 				'minutes'      => true,
 			)
 		);
@@ -362,5 +383,164 @@ stgtk_test(
 			array( 'brand-styles', 'minutes', 'modules' ),
 			array_column( $ordered, 'slug' )
 		);
+	}
+);
+
+stgtk_test(
+	'Admin_Page::resolve_active_tab picks valid tab, falls back to lowest priority, or modules when none exist',
+	function (): void {
+		$store   = array();
+		$get     = function ( string $key, $default = array() ) use ( &$store ) {
+			return array_key_exists( $key, $store ) ? $store[ $key ] : $default;
+		};
+		$update  = function ( string $key, $value ) use ( &$store ): bool {
+			$store[ $key ] = $value;
+			return true;
+		};
+		$manager = new Module_Manager( $get, $update );
+
+		$empty_page = new Admin_Page( $manager );
+		stgtk_assert_same( 'modules', $empty_page->resolve_active_tab() );
+		stgtk_assert_same( 'modules', $empty_page->resolve_active_tab( 'nonexistent' ) );
+
+		$page = new Admin_Page( $manager );
+		$page->register_tab( 'minutes', 'Minutes', function (): void {}, 20 );
+		$page->register_tab( 'brand-styles', 'Brand Styles', function (): void {}, 10 );
+
+		stgtk_assert_same( 'minutes', $page->resolve_active_tab( 'minutes' ) );
+		stgtk_assert_same( 'modules', $page->resolve_active_tab( 'modules' ) );
+		stgtk_assert_same( 'brand-styles', $page->resolve_active_tab( 'unknown-tab' ) );
+		stgtk_assert_same( 'brand-styles', $page->resolve_active_tab( '' ) );
+
+		$previous_get = $_GET;
+		try {
+			unset( $_GET['tab'] );
+			stgtk_assert_same( 'brand-styles', $page->resolve_active_tab() );
+
+			$_GET['tab'] = 'MINUTES!';
+			stgtk_assert_same( 'minutes', $page->resolve_active_tab() );
+
+			$_GET['tab'] = 'does-not-exist';
+			stgtk_assert_same( 'brand-styles', $page->resolve_active_tab() );
+		} finally {
+			$_GET = $previous_get;
+		}
+	}
+);
+
+stgtk_test(
+	'Admin_Page::enqueue_active_tab_assets invokes only active tab callback on matching hook',
+	function (): void {
+		$store   = array();
+		$get     = function ( string $key, $default = array() ) use ( &$store ) {
+			return array_key_exists( $key, $store ) ? $store[ $key ] : $default;
+		};
+		$update  = function ( string $key, $value ) use ( &$store ): bool {
+			$store[ $key ] = $value;
+			return true;
+		};
+		$manager = new Module_Manager( $get, $update );
+		$page    = new Admin_Page( $manager );
+
+		$calls = array();
+		$page->register_tab(
+			'brand-styles',
+			'Brand Styles',
+			function (): void {},
+			10,
+			function ( string $hook ) use ( &$calls ): void {
+				$calls[] = 'brand-styles:' . $hook;
+			}
+		);
+		$page->register_tab(
+			'minutes',
+			'Minutes',
+			function (): void {},
+			20,
+			function ( string $hook ) use ( &$calls ): void {
+				$calls[] = 'minutes:' . $hook;
+			}
+		);
+		$page->register_tab( 'no-assets', 'No Assets', function (): void {}, 30 );
+
+		$prop = new ReflectionProperty( Admin_Page::class, 'hook_suffix' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$prop->setAccessible( true );
+		}
+		$prop->setValue( $page, 'toplevel_page_stg-toolkit' );
+
+		stgtk_assert_false( $page->enqueue_active_tab_assets( '', 'brand-styles' ) );
+		stgtk_assert_false( $page->enqueue_active_tab_assets( 'edit.php', 'brand-styles' ) );
+		stgtk_assert_same( array(), $calls );
+
+		stgtk_assert_true( $page->enqueue_active_tab_assets( 'toplevel_page_stg-toolkit', 'minutes' ) );
+		stgtk_assert_same( array( 'minutes:toplevel_page_stg-toolkit' ), $calls );
+
+		stgtk_assert_false( $page->enqueue_active_tab_assets( 'toplevel_page_stg-toolkit', 'modules' ) );
+		stgtk_assert_false( $page->enqueue_active_tab_assets( 'toplevel_page_stg-toolkit', 'no-assets' ) );
+		stgtk_assert_same( array( 'minutes:toplevel_page_stg-toolkit' ), $calls );
+
+		stgtk_assert_true( $page->enqueue_active_tab_assets( 'toplevel_page_stg-toolkit' ) );
+		stgtk_assert_same(
+			array(
+				'minutes:toplevel_page_stg-toolkit',
+				'brand-styles:toplevel_page_stg-toolkit',
+			),
+			$calls
+		);
+	}
+);
+
+stgtk_test(
+	'Admin_Page::process_modules_submission sanitizes slugs and persists states without touching unrelated options',
+	function (): void {
+		$store   = array(
+			'stgtk_enabled_modules' => array(
+				'legacy-module' => true,
+				'brand-styles'  => true,
+				'minutes'       => false,
+			),
+			'stgtk_kit_snapshots'   => array( 'snap-1' ),
+			'unrelated_option'      => 'preserve',
+		);
+		$get     = function ( string $key, $default = array() ) use ( &$store ) {
+			return array_key_exists( $key, $store ) ? $store[ $key ] : $default;
+		};
+		$update  = function ( string $key, $value ) use ( &$store ): bool {
+			$store[ $key ] = $value;
+			return true;
+		};
+		$manager = new Module_Manager( $get, $update );
+		$manager->register( new STGTK_Test_Module( 'brand-styles' ) );
+		$manager->register( new STGTK_Test_Module( 'minutes' ) );
+
+		$page    = new Admin_Page( $manager );
+		$updated = $page->process_modules_submission(
+			array(
+				'MINUTES!' => '1',
+				'unknown'  => '1',
+				'brand-styles' => array( 'invalid' ),
+			)
+		);
+
+		stgtk_assert_same(
+			array(
+				'brand-styles' => false,
+				'minutes'      => true,
+			),
+			$updated
+		);
+		stgtk_assert_false( $manager->is_enabled( 'brand-styles' ) );
+		stgtk_assert_true( $manager->is_enabled( 'minutes' ) );
+		stgtk_assert_same(
+			array(
+				'legacy-module' => true,
+				'brand-styles'  => false,
+				'minutes'       => true,
+			),
+			$store['stgtk_enabled_modules']
+		);
+		stgtk_assert_same( array( 'snap-1' ), $store['stgtk_kit_snapshots'] );
+		stgtk_assert_same( 'preserve', $store['unrelated_option'] );
 	}
 );

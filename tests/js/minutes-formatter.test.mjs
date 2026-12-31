@@ -32,6 +32,16 @@ test('escapeHtml escapes &, <, >, double quotes, and single quotes', () => {
 	assert.equal(Formatter.escapeHtml(42), '42');
 });
 
+test('extractBasename and normalizeLabel are exported and normalize inputs cleanly', () => {
+	assert.equal(
+		Formatter.extractBasename('https://example.org/uploads/January%2014,%202026.pdf?ver=2#top'),
+		'January 14, 2026.pdf'
+	);
+	assert.equal(Formatter.extractBasename(''), '');
+	assert.equal(Formatter.normalizeLabel('  Special   Meeting  '), 'special meeting');
+	assert.equal(Formatter.normalizeLabel(null), '');
+});
+
 test('detectDocType defaults to Minutes and detects Agenda case-insensitively', () => {
 	assert.equal(Formatter.detectDocType('2026-01-14-agenda.pdf'), 'Agenda');
 	assert.equal(Formatter.detectDocType('jan_14_2026_agenda.pdf'), 'Agenda');
@@ -54,7 +64,7 @@ test('parseDateFromFilename parses ISO date formats', () => {
 	assert.deepEqual(Formatter.parseDateFromFilename('1999-12-31.pdf'), { year: 1999, month: 12, day: 31 });
 });
 
-test('parseDateFromFilename parses US numeric date formats including 2-digit years', () => {
+test('parseDateFromFilename parses US numeric date formats including 2-digit years and backtracking', () => {
 	assert.deepEqual(Formatter.parseDateFromFilename('01-14-2026-minutes.pdf'), { year: 2026, month: 1, day: 14 });
 	assert.deepEqual(Formatter.parseDateFromFilename('1-5-2026.pdf'), { year: 2026, month: 1, day: 5 });
 	assert.deepEqual(Formatter.parseDateFromFilename('3.4.2025.pdf'), { year: 2025, month: 3, day: 4 });
@@ -65,6 +75,10 @@ test('parseDateFromFilename parses US numeric date formats including 2-digit yea
 	assert.deepEqual(Formatter.parseDateFromFilename('1/14/69.pdf'), { year: 2069, month: 1, day: 14 });
 	assert.deepEqual(Formatter.parseDateFromFilename('12_31_98.pdf'), { year: 1998, month: 12, day: 31 });
 	assert.deepEqual(Formatter.parseDateFromFilename('07_04_70.pdf'), { year: 1970, month: 7, day: 4 });
+	// 4-digit US numeric precedence and invalid-match backtracking:
+	assert.deepEqual(Formatter.parseDateFromFilename('scan-03-01-14-2026.pdf'), { year: 2026, month: 1, day: 14 });
+	assert.deepEqual(Formatter.parseDateFromFilename('item-20-01-14-2026.pdf'), { year: 2026, month: 1, day: 14 });
+	assert.deepEqual(Formatter.parseDateFromFilename('item-20-01-14-26.pdf'), { year: 2026, month: 1, day: 14 });
 });
 
 test('parseDateFromFilename parses month-name formats (full and abbreviated, MDY and DMY)', () => {
@@ -200,7 +214,7 @@ test('pairAndSortEntries separates entries with different labels on the same dat
 	assert.equal(entries[1].agenda.url, 'https://example.org/spec.pdf');
 });
 
-test('renderEntryHtml matches STG exact accessible HTML contract', () => {
+test('renderEntryHtml matches STG exact accessible HTML contract including Q2 label aria-label format', () => {
 	const singleMinutes = Formatter.renderEntryHtml({
 		year: 2026,
 		month: 1,
@@ -246,11 +260,11 @@ test('renderEntryHtml matches STG exact accessible HTML contract', () => {
 		day: 14,
 		label: 'Special Meeting',
 		minutes: { url: 'https://example.org/min.pdf' },
-		agenda: null,
+		agenda: { url: 'https://example.org/ag.pdf' },
 	});
 	assert.equal(
 		withLabel,
-		'<div>January 14 (Special Meeting) -- <a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Minutes, January 14, 2026 (Special Meeting)"><span style="text-decoration: underline;">Minutes</span></a></div>'
+		'<div>January 14 (Special Meeting) -- <a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a> | <a href="https://example.org/ag.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a></div>'
 	);
 });
 
@@ -267,7 +281,7 @@ test('renderEntryHtml escapes special characters to prevent attribute injection'
 	assert.ok(!html.includes('<script>'));
 	assert.ok(html.includes('href="https://example.org/a.pdf?x=1&amp;y=&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
 	assert.ok(html.includes('February 3 (Q1 &lt;Budget&gt; &quot;Review&quot; &amp; Vote)'));
-	assert.ok(html.includes('aria-label="Minutes, February 3, 2026 (Q1 &lt;Budget&gt; &quot;Review&quot; &amp; Vote)"'));
+	assert.ok(html.includes('aria-label="Q1 &lt;Budget&gt; &quot;Review&quot; &amp; Vote Minutes, February 3, 2026"'));
 });
 
 test('formatMinutesHtml joins chronologically sorted entry lines with newline', () => {
@@ -322,7 +336,6 @@ test('applyManualDate parses valid YYYY-MM-DD dates immutably and rejects invali
 	assert.equal(applied.day, 18);
 	assert.equal(applied.needsDate, false);
 
-	// Leap day valid in 2024, invalid in 2025.
 	const leapOk = Formatter.applyManualDate(unresolved, '2024-02-29');
 	assert.equal(leapOk.needsDate, false);
 	assert.equal(leapOk.day, 29);
@@ -336,7 +349,6 @@ test('applyManualDate parses valid YYYY-MM-DD dates immutably and rejects invali
 		assert.equal(rejected.day, null);
 	}
 
-	// Clearing a previously dated item marks it needsDate again.
 	const cleared = Formatter.applyManualDate(applied, '');
 	assert.equal(cleared.needsDate, true);
 	assert.equal(cleared.year, null);
@@ -433,10 +445,10 @@ test('meeting labels pair case/whitespace-insensitively and render accessible HT
 
 	const html = Formatter.formatMinutesHtml([agenda, annual, minutes]);
 	assert.ok(html.includes('January 14 (Annual Meeting) -- '));
-	assert.ok(html.includes('aria-label="Minutes, January 14, 2026 (Annual Meeting)"'));
+	assert.ok(html.includes('aria-label="Annual Meeting Minutes, January 14, 2026"'));
 	assert.ok(html.includes('January 14 (Special Meeting) -- '));
-	assert.ok(html.includes('aria-label="Minutes, January 14, 2026 (Special Meeting)"'));
-	assert.ok(html.includes('aria-label="Agenda, January 14, 2026 (Special Meeting)"'));
+	assert.ok(html.includes('aria-label="Special Meeting Minutes, January 14, 2026"'));
+	assert.ok(html.includes('aria-label="Special Meeting Agenda, January 14, 2026"'));
 	assert.ok(html.includes(' | '));
 });
 
@@ -467,4 +479,59 @@ test('groupEntriesByYear orders years descending, entries ascending within each 
 	assert.equal(groups[2].entryCount, 1);
 	assert.deepEqual(groups[2].entries.map((e) => `${e.month}-${e.day}`), ['11-2']);
 	assert.equal(groups[2].html.split('\n').length, 1);
+});
+
+test('createMinutesSession handles multi-pick dedupe, Needs Date resolution, inline edits, and single-pass snapshot payloads', () => {
+	const session = Formatter.createMinutesSession([
+		{ id: 1, filename: '2026-01-14-minutes.pdf', url: 'https://example.org/2026-jan-min.pdf' },
+		{ id: 2, url: 'https://example.org/uploads/2025-05-10-minutes.pdf?v=1' },
+	]);
+
+	// Duplicate by id and by url (when id is absent/0) are ignored.
+	const addedCount = session.addAttachments([
+		{ id: 1, filename: '2026-01-14-minutes.pdf', url: 'https://example.org/2026-jan-min.pdf' },
+		{ id: 3, filename: 'board-minutes.pdf', url: 'https://example.org/board.pdf' },
+		{ id: 0, filename: '2026-01-14-agenda.pdf', url: 'https://example.org/2026-jan-ag.pdf' },
+		{ id: 0, filename: '2026-01-14-agenda-dup.pdf', url: 'https://example.org/2026-jan-ag.pdf' },
+	]);
+	assert.equal(addedCount, 2);
+
+	let snap = session.getSnapshot();
+	assert.equal(snap.items.length, 4);
+	assert.equal(snap.unresolvedCount, 1);
+	assert.equal(snap.needsDate[0].id, 3);
+	assert.deepEqual(snap.yearGroups.map((g) => g.year), [2026, 2025]);
+	assert.equal(snap.yearGroups[0].sourceItems.length, 2);
+	assert.equal(snap.yearGroups[0].entryCount, 1);
+	assert.ok(snap.copyAllPayload.toastMessage.includes('1 item still needs a date'));
+	assert.equal(snap.getYearCopyPayload(2026).toastMessage, 'Copied 1 2026 minutes entry');
+	assert.equal(snap.getYearCopyPayload(1999), null);
+
+	// Resolve Needs Date item into 2026-06-15 and label + retype it.
+	const missingKey = snap.needsDate[0].key;
+	session.setDate(missingKey, '2026-06-15');
+	session.setType(missingKey, 'Agenda');
+	session.setLabel(missingKey, '  Special Meeting ');
+
+	snap = session.getSnapshot();
+	assert.equal(snap.unresolvedCount, 0);
+	assert.equal(snap.yearGroups[0].entryCount, 2);
+	assert.deepEqual(snap.yearGroups[0].entries.map((e) => `${e.month}-${e.day}`), ['1-14', '6-15']);
+	assert.ok(snap.yearGroups[0].html.includes('aria-label="Special Meeting Agenda, June 15, 2026"'));
+	assert.equal(snap.copyAllPayload.toastMessage, 'Formatted minutes HTML copied to clipboard');
+	assert.equal(snap.getYearCopyPayload(2026).toastMessage, 'Copied 2 2026 minutes entries');
+
+	// Remove 2025 item and clear.
+	const key2025 = snap.yearGroups[1].sourceItems[0].key;
+	assert.equal(session.removeItem(key2025), true);
+	assert.equal(session.removeItem('missing-key'), false);
+
+	snap = session.getSnapshot();
+	assert.deepEqual(snap.yearGroups.map((g) => g.year), [2026]);
+
+	session.clear();
+	snap = session.getSnapshot();
+	assert.equal(snap.items.length, 0);
+	assert.equal(snap.flatHtml, '');
+	assert.equal(snap.copyAllPayload, null);
 });

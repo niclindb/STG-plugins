@@ -131,23 +131,6 @@ class Module_Manager {
 	}
 
 	/**
-	 * Persist the enabled state for a single registered module without touching other data.
-	 *
-	 * @param string $slug    Module slug.
-	 * @param bool   $enabled Whether the module should be enabled.
-	 * @return void
-	 */
-	public function set_enabled( string $slug, bool $enabled ): void {
-		if ( ! isset( $this->modules[ $slug ] ) ) {
-			return;
-		}
-
-		$states          = $this->get_saved_states();
-		$states[ $slug ] = $enabled;
-		\call_user_func( $this->update_option, self::OPTION_KEY, $states );
-	}
-
-	/**
 	 * Batch-update enabled flags for known modules present in $states.
 	 *
 	 * Preserves any unrelated keys stored in the option array (e.g. temporarily removed modules)

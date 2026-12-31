@@ -245,8 +245,18 @@
 	opacity: 0.68;
 }
 
+.stgtk-font-row.is-unchanged.is-pending-change {
+	opacity: 1;
+}
+
 .stgtk-font-row.is-pending-change {
 	background-color: #f0f6fc;
+}
+
+.stgtk-override-hint {
+	font-size: 11px;
+	line-height: 1.35;
+	margin: 2px 0 0;
 }
 
 .stgtk-font-overrides summary {

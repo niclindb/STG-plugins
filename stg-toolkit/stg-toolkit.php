@@ -51,7 +51,6 @@ function stgtk_admin_page(): Admin_Page {
 	static $admin_page = null;
 	if ( null === $admin_page ) {
 		$admin_page = new Admin_Page( stgtk_module_manager() );
-		Admin_Page::set_instance( $admin_page );
 	}
 
 	return $admin_page;

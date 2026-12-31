@@ -249,11 +249,11 @@ function el(tag, classes = [], options = {}) {
 	return new FakeElement(tag, classes, options);
 }
 
-test('getAccordionBlockHtml wraps style and script with exact CSS rules and valid JS syntax', () => {
-	const block = AccordionHelper.getAccordionBlockHtml();
+test('getAccordionSnippetHtml wraps style and script with exact CSS rules and valid JS syntax', () => {
+	const snippet = AccordionHelper.getAccordionSnippetHtml();
 
-	const styleMatch = block.match(/<style>([\s\S]*?)<\/style>/i);
-	assert.ok(styleMatch, 'Block must contain a <style>...</style> section');
+	const styleMatch = snippet.match(/<style>([\s\S]*?)<\/style>/i);
+	assert.ok(styleMatch, 'Snippet must contain a <style>...</style> section');
 	const css = styleMatch[1];
 
 	assert.match(css, /\.minutes-accordion\s+\.month\s*\{/);
@@ -266,8 +266,8 @@ test('getAccordionBlockHtml wraps style and script with exact CSS rules and vali
 	assert.match(css, /padding-left:\s*0\.75em;/);
 	assert.equal(AccordionHelper.ACCORDION_CSS.trim(), css.trim());
 
-	const scriptMatch = block.match(/<script>([\s\S]*?)<\/script>/i);
-	assert.ok(scriptMatch, 'Block must contain a <script>...</script> section');
+	const scriptMatch = snippet.match(/<script>([\s\S]*?)<\/script>/i);
+	assert.ok(scriptMatch, 'Snippet must contain a <script>...</script> section');
 	const js = scriptMatch[1];
 
 	assert.doesNotThrow(() => {
@@ -276,10 +276,12 @@ test('getAccordionBlockHtml wraps style and script with exact CSS rules and vali
 	}, 'Embedded <script> body must be valid JavaScript');
 });
 
-test('explicit .minutes-accordion formats dates, aria-labels, missing text, and separators', () => {
+test('explicit .minutes-accordion formats dates, Q2 aria-labels, parenthetical (Agenda Review), missing text, and separators', () => {
 	const content = el('p', [], {
 		innerHTML: [
 			'January 14 -- <a href="https://example.com/jan-min.pdf">Minutes</a> | Agenda',
+			'January 14 (Special Meeting) -- <a href="https://example.com/spec-min.pdf">Minutes</a> | <a href="https://example.com/spec-ag.pdf">Agenda</a>',
+			'January 14 (Agenda Review) -- <a href="https://example.com/ar-min.pdf">Minutes</a>',
 			'February 11 – <a href="https://example.com/feb-min.pdf" aria-label="Custom Feb Label">Minutes</a> | <a href="https://example.com/feb-ag.pdf">Agenda</a>',
 			'   ',
 			'March 11 — <a href="https://example.com/mar-min.pdf">Minutes</a>',
@@ -302,6 +304,11 @@ test('explicit .minutes-accordion formats dates, aria-labels, missing text, and 
 
 	const html = content.innerHTML;
 	assert.ok(html.includes('<span class="month"><span>January 14</span></span> '), 'January date label wrapped without --');
+	assert.ok(html.includes('<span class="month"><span>January 14 (Special Meeting)</span></span> '), 'Special Meeting label kept intact');
+	assert.ok(
+		html.includes('<span class="month"><span>January 14 (Agenda Review)</span></span> <a href="https://example.com/ar-min.pdf" aria-label="Agenda Review Minutes, January 14, 2026">Minutes</a>'),
+		'Parenthetical (Agenda Review) must not split prematurely and must emit Q2 aria-label'
+	);
 	assert.ok(html.includes('<span class="month"><span>February 11</span></span> '), 'February date label wrapped without –');
 	assert.ok(html.includes('<span class="month"><span>March 11</span></span> '), 'March date label wrapped without —');
 	assert.ok(!html.includes('--'), 'Trailing -- must be removed from date label');
@@ -309,6 +316,14 @@ test('explicit .minutes-accordion formats dates, aria-labels, missing text, and 
 	assert.ok(
 		html.includes('<a href="https://example.com/jan-min.pdf" aria-label="Minutes, January 14, 2026">Minutes</a>'),
 		'Missing aria-label must be backfilled with link text, date, and year from title'
+	);
+	assert.ok(
+		html.includes('<a href="https://example.com/spec-min.pdf" aria-label="Special Meeting Minutes, January 14, 2026">Minutes</a>'),
+		'Special Meeting Minutes aria-label must match Q2 format'
+	);
+	assert.ok(
+		html.includes('<a href="https://example.com/spec-ag.pdf" aria-label="Special Meeting Agenda, January 14, 2026">Agenda</a>'),
+		'Special Meeting Agenda aria-label must match Q2 format'
 	);
 	assert.ok(
 		html.includes('<a href="https://example.com/feb-min.pdf" aria-label="Custom Feb Label">Minutes</a>'),
@@ -322,51 +337,64 @@ test('explicit .minutes-accordion formats dates, aria-labels, missing text, and 
 	assert.ok(html.includes(' <span class="sep">|</span> '), 'Pipe separator must be wrapped in .sep');
 });
 
-test('year-titled Elementor classic and nested accordions without .minutes-accordion are auto-tagged and formatted', () => {
-	const classicBody = el('p', [], {
+test('auto-tagging adds minutes-accordion per item and isolates sibling non-minutes tabs', () => {
+	const minutesBody = el('p', [], {
 		innerHTML: 'April 8 -- <a href="https://example.com/apr.pdf">Minutes</a> | Agenda',
 	});
-	const classicAccordion = el('div', ['elementor-accordion'], {
+	const minutesItem = el('div', ['elementor-accordion-item'], {
 		children: [
-			el('div', ['elementor-accordion-item'], {
-				children: [
-					el('div', ['elementor-tab-title'], { textContent: '2025' }),
-					el('div', ['elementor-tab-content'], { children: [classicBody] }),
-				],
-			}),
+			el('div', ['elementor-tab-title'], { textContent: '2025' }),
+			el('div', ['elementor-tab-content'], { children: [minutesBody] }),
 		],
+	});
+
+	const siblingFaqOriginal = 'Allow 30 minutes for processing your 2025 permit request.';
+	const siblingFaqBody = el('p', [], { innerHTML: siblingFaqOriginal });
+	const siblingFaqItem = el('div', ['elementor-accordion-item'], {
+		children: [
+			el('div', ['elementor-tab-title'], { textContent: '2025 Permit FAQ' }),
+			el('div', ['elementor-tab-content'], { children: [siblingFaqBody] }),
+		],
+	});
+
+	const classicAccordion = el('div', ['elementor-accordion'], {
+		children: [minutesItem, siblingFaqItem],
 	});
 
 	const nestedBody = el('p', [], {
 		innerHTML: 'May 13 -- <a href="https://example.com/may.pdf">Agenda</a> | Minutes',
 	});
-	const nestedAccordion = el('div', ['e-n-accordion'], {
+	const nestedItem = el('details', ['e-n-accordion-item'], {
 		children: [
-			el('details', ['e-n-accordion-item'], {
-				children: [
-					el('summary', ['e-n-accordion-item-title'], { textContent: '2024 Meeting Archive' }),
-					el('div', ['e-con'], { children: [nestedBody] }),
-				],
-			}),
+			el('summary', ['e-n-accordion-item-title'], { textContent: '2024 Meeting Archive' }),
+			el('div', ['e-con'], { children: [nestedBody] }),
 		],
+	});
+	const nestedAccordion = el('div', ['e-n-accordion'], {
+		children: [nestedItem],
 	});
 
 	const doc = new FakeDocument([classicAccordion, nestedAccordion]);
 	AccordionHelper.enhanceMinutesAccordions(doc);
 
-	assert.equal(classicAccordion.classList.contains('minutes-accordion'), true, 'Classic accordion must be auto-tagged');
-	assert.equal(nestedAccordion.classList.contains('minutes-accordion'), true, 'Nested accordion must be auto-tagged');
+	assert.equal(classicAccordion.classList.contains('minutes-accordion'), false, 'Outer classic container must not be tagged');
+	assert.equal(minutesItem.classList.contains('minutes-accordion'), true, 'Matching classic item must be tagged');
+	assert.equal(siblingFaqItem.classList.contains('minutes-accordion'), false, 'Sibling FAQ item must stay isolated');
+	assert.equal(siblingFaqBody.innerHTML, siblingFaqOriginal, 'Sibling FAQ body must remain untouched');
+
+	assert.equal(nestedAccordion.classList.contains('minutes-accordion'), false, 'Outer nested container must not be tagged');
+	assert.equal(nestedItem.classList.contains('minutes-accordion'), true, 'Matching nested item must be tagged');
 
 	assert.ok(
-		classicBody.innerHTML.includes('<span class="month"><span>April 8</span></span> '),
+		minutesBody.innerHTML.includes('<span class="month"><span>April 8</span></span> '),
 		'Classic accordion entry must be formatted'
 	);
 	assert.ok(
-		classicBody.innerHTML.includes('aria-label="Minutes, April 8, 2025"'),
+		minutesBody.innerHTML.includes('aria-label="Minutes, April 8, 2025"'),
 		'Classic accordion link must get 2025 aria-label'
 	);
 	assert.ok(
-		classicBody.innerHTML.includes('<span class="missing">Agenda</span>'),
+		minutesBody.innerHTML.includes('<span class="missing">Agenda</span>'),
 		'Classic accordion unlinked Agenda must be wrapped'
 	);
 
@@ -384,40 +412,38 @@ test('year-titled Elementor classic and nested accordions without .minutes-accor
 	);
 });
 
-test('non-minutes FAQ accordions are left completely untouched even with a year in the title', () => {
+test('non-minutes FAQ accordions are left completely untouched even with a year title mentioning 30 minutes', () => {
 	const faq1Original = 'Monday through Friday, 9:00 AM to 5:00 PM.';
 	const faq1Body = el('p', [], { innerHTML: faq1Original });
-	const faq1Accordion = el('div', ['elementor-accordion'], {
+	const faq1Item = el('div', ['elementor-accordion-item'], {
 		children: [
-			el('div', ['elementor-accordion-item'], {
-				children: [
-					el('div', ['elementor-tab-title'], { textContent: '2026 Office Hours' }),
-					el('div', ['elementor-tab-content'], { children: [faq1Body] }),
-				],
-			}),
+			el('div', ['elementor-tab-title'], { textContent: '2026 Office Hours' }),
+			el('div', ['elementor-tab-content'], { children: [faq1Body] }),
 		],
 	});
+	const faq1Accordion = el('div', ['elementor-accordion'], {
+		children: [faq1Item],
+	});
 
-	const faq2Original = 'Visit the Clerk office or pay online.';
+	const faq2Original = 'Please wait 30 minutes before submitting another 2026 tax form.';
 	const faq2Body = el('p', [], { innerHTML: faq2Original });
-	const faq2Accordion = el('div', ['e-n-accordion'], {
+	const faq2Item = el('details', ['e-n-accordion-item'], {
 		children: [
-			el('details', ['e-n-accordion-item'], {
-				children: [
-					el('summary', ['e-n-accordion-item-title'], { textContent: 'How do I pay taxes?' }),
-					el('div', ['e-con'], { children: [faq2Body] }),
-				],
-			}),
+			el('summary', ['e-n-accordion-item-title'], { textContent: '2026 Tax Help' }),
+			el('div', ['e-con'], { children: [faq2Body] }),
 		],
+	});
+	const faq2Accordion = el('div', ['e-n-accordion'], {
+		children: [faq2Item],
 	});
 
 	const doc = new FakeDocument([faq1Accordion, faq2Accordion]);
 	AccordionHelper.enhanceMinutesAccordions(doc);
 
-	assert.equal(faq1Accordion.classList.contains('minutes-accordion'), false, 'Year-titled FAQ must not be tagged');
+	assert.equal(faq1Item.classList.contains('minutes-accordion'), false, 'Year-titled FAQ item must not be tagged');
 	assert.equal(faq1Body.innerHTML, faq1Original, 'Year-titled FAQ innerHTML must remain unchanged');
-	assert.equal(faq2Accordion.classList.contains('minutes-accordion'), false, 'Standard FAQ must not be tagged');
-	assert.equal(faq2Body.innerHTML, faq2Original, 'Standard FAQ innerHTML must remain unchanged');
+	assert.equal(faq2Item.classList.contains('minutes-accordion'), false, 'Year-titled FAQ mentioning 30 minutes must not be tagged');
+	assert.equal(faq2Body.innerHTML, faq2Original, 'Year-titled FAQ mentioning 30 minutes must remain unchanged');
 });
 
 test('repeated execution of enhanceMinutesAccordions is strictly idempotent', () => {

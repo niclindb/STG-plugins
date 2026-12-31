@@ -1,6 +1,6 @@
 /**
- * Pure date/type parser, Agenda pairer, and accessible HTML formatter
- * for STG Toolkit Minutes Uploader.
+ * Pure date/type parser, Agenda pairer, accessible HTML formatter, and stateful
+ * Minutes Session for STG Toolkit Minutes Uploader.
  *
  * Works both in the browser (window.STGTK_MinutesFormatter) and in Node.js (module.exports).
  */
@@ -68,7 +68,8 @@
 		'(?:^|[^\\d])(\\d{1,2})(?:st|nd|rd|th)?[-_.\\s,]+' + MONTH_TOKEN_PATTERN + '\\.?[-_.\\s,]+' + YEAR_TOKEN_PATTERN + '(?=$|[^\\d])',
 		'gi'
 	);
-	var US_NUMERIC_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2((?:19|20)\d{2}|\d{2})(?=$|[^\d])/g;
+	var US_NUMERIC_4Y_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2((?:19|20)\d{2})(?=$|[^\d])/g;
+	var US_NUMERIC_2Y_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2(\d{2})(?=$|[^\d])/g;
 	var AGENDA_TOKEN_RE = /(?:^|[^a-zA-Z])agenda(?:[^a-zA-Z]|$)/i;
 
 	/**
@@ -170,6 +171,8 @@
 
 	/**
 	 * Return the first valid date match produced by a global RegExp.
+	 * Resets lastIndex to match.index + 1 on invalid matches so overlapping
+	 * valid dates later in the filename are found.
 	 *
 	 * @param {RegExp} regex Global RegExp (reset before scanning).
 	 * @param {string} text Cleaned filename stem.
@@ -184,6 +187,7 @@
 			if (candidate && isValidDate(candidate.year, candidate.month, candidate.day)) {
 				return candidate;
 			}
+			regex.lastIndex = match.index + 1;
 		}
 		return null;
 	}
@@ -202,7 +206,9 @@
 
 	/**
 	 * Parse a full calendar date ({ year, month, day }) from a filename.
-	 * Returns null when missing, partial (e.g. January-2026.pdf, 2026-01.pdf), or invalid (e.g. Feb 30).
+	 * Matches 4-digit US numeric dates before 2-digit US numeric dates so
+	 * stems like 'scan-03-01-14-2026' resolve to 2026-01-14.
+	 * Returns null when missing, partial, or invalid.
 	 *
 	 * @param {string} filename Raw filename.
 	 * @returns {{year: number, month: number, day: number}|null}
@@ -246,7 +252,14 @@
 					day: parseInt(m[1], 10)
 				};
 			}) ||
-			findValidMatch(US_NUMERIC_RE, stem, function (m) {
+			findValidMatch(US_NUMERIC_4Y_RE, stem, function (m) {
+				return {
+					year: parseInt(m[4], 10),
+					month: parseInt(m[1], 10),
+					day: parseInt(m[3], 10)
+				};
+			}) ||
+			findValidMatch(US_NUMERIC_2Y_RE, stem, function (m) {
 				return {
 					year: normalizeYear(m[4]),
 					month: parseInt(m[1], 10),
@@ -354,6 +367,19 @@
 	}
 
 	/**
+	 * Compute a stable deduplication key for an attachment item.
+	 *
+	 * @param {object} item Attachment record.
+	 * @returns {string}
+	 */
+	function getItemKey(item) {
+		if (item && item.id) {
+			return 'id:' + String(item.id);
+		}
+		return 'url:' + String(item && item.url ? item.url : '');
+	}
+
+	/**
 	 * Strictly parse an ISO 'YYYY-MM-DD' date string and validate it as a real calendar date.
 	 *
 	 * @param {string} isoDateString Raw ISO date string.
@@ -387,6 +413,53 @@
 			return '';
 		}
 		return label.trim().replace(/\s+/g, ' ').toLowerCase();
+	}
+
+	/**
+	 * Compare two dated source items chronologically ascending.
+	 *
+	 * @param {object} a First item.
+	 * @param {object} b Second item.
+	 * @returns {number}
+	 */
+	function compareDatedItems(a, b) {
+		if (a.year !== b.year) {
+			return a.year - b.year;
+		}
+		if (a.month !== b.month) {
+			return a.month - b.month;
+		}
+		if (a.day !== b.day) {
+			return a.day - b.day;
+		}
+		var labelA = normalizeLabel(a.label);
+		var labelB = normalizeLabel(b.label);
+		if (labelA !== labelB) {
+			return labelA < labelB ? -1 : 1;
+		}
+		var typeA = a.type === 'Agenda' ? 1 : 0;
+		var typeB = b.type === 'Agenda' ? 1 : 0;
+		if (typeA !== typeB) {
+			return typeA - typeB;
+		}
+		var fileA = String(a.filename || '').toLowerCase();
+		var fileB = String(b.filename || '').toLowerCase();
+		if (fileA !== fileB) {
+			return fileA < fileB ? -1 : 1;
+		}
+		return 0;
+	}
+
+	/**
+	 * Pluralize an English word based on count.
+	 *
+	 * @param {number} count Item count.
+	 * @param {string} singular Singular form.
+	 * @param {string} plural Plural form.
+	 * @returns {string}
+	 */
+	function pluralize(count, singular, plural) {
+		return count === 1 ? singular : plural;
 	}
 
 	/**
@@ -561,6 +634,8 @@
 
 	/**
 	 * Render a single accessible Minutes or Agenda anchor tag.
+	 * Uses format 'Special Meeting Minutes, January 14, 2026' when labeled,
+	 * or 'Minutes, January 14, 2026' without a meeting label.
 	 *
 	 * @param {'Minutes'|'Agenda'} docType Document type.
 	 * @param {object} file Attachment item with url.
@@ -569,7 +644,9 @@
 	 */
 	function renderLinkHtml(docType, file, entry) {
 		var href = escapeHtml(file && file.url ? file.url : '');
-		var ariaLabel = escapeHtml(docType + ', ' + formatFullDate(entry.year, entry.month, entry.day, entry.label));
+		var labelTrimmed = typeof entry.label === 'string' ? entry.label.trim() : '';
+		var prefix = labelTrimmed ? labelTrimmed + ' ' : '';
+		var ariaLabel = escapeHtml(prefix + docType + ', ' + formatFullDate(entry.year, entry.month, entry.day));
 		return (
 			'<a href="' + href + '" target="_blank" rel="noopener" aria-label="' + ariaLabel + '">' +
 			'<span style="text-decoration: underline;">' + docType + '</span></a>'
@@ -672,9 +749,206 @@
 		return groups;
 	}
 
+	/**
+	 * Create a stateful Minutes Session that owns attachment normalization,
+	 * deduplication, metadata mutations, and single-pass snapshot derivation.
+	 *
+	 * @param {Array<object>} [initialAttachments] Optional initial attachments.
+	 * @returns {object}
+	 */
+	function createMinutesSession(initialAttachments) {
+		var items = [];
+		var keySet = Object.create(null);
+
+		function findIndexByKey(itemKey) {
+			for (var i = 0; i < items.length; i++) {
+				if (items[i].key === itemKey) {
+					return i;
+				}
+			}
+			return -1;
+		}
+
+		function addAttachments(attachments) {
+			if (!Array.isArray(attachments) || attachments.length === 0) {
+				return 0;
+			}
+			var added = 0;
+			for (var i = 0; i < attachments.length; i++) {
+				var parsed = parseAttachment(attachments[i]);
+				var key = getItemKey(parsed);
+				if (keySet[key]) {
+					continue;
+				}
+				parsed.key = key;
+				keySet[key] = true;
+				items.push(parsed);
+				added += 1;
+			}
+			return added;
+		}
+
+		function updateItem(itemKey, mutator) {
+			var idx = findIndexByKey(itemKey);
+			if (idx === -1) {
+				return null;
+			}
+			var updated = mutator(items[idx]);
+			updated.key = itemKey;
+			items[idx] = updated;
+			return cloneItem(updated);
+		}
+
+		function setDate(itemKey, isoDate) {
+			return updateItem(itemKey, function (item) {
+				return applyManualDate(item, isoDate);
+			});
+		}
+
+		function setType(itemKey, docType) {
+			return updateItem(itemKey, function (item) {
+				return updateItemMetadata(item, { type: docType });
+			});
+		}
+
+		function setLabel(itemKey, label) {
+			return updateItem(itemKey, function (item) {
+				return updateItemMetadata(item, { label: label });
+			});
+		}
+
+		function removeItem(itemKey) {
+			var idx = findIndexByKey(itemKey);
+			if (idx === -1) {
+				return false;
+			}
+			items.splice(idx, 1);
+			delete keySet[itemKey];
+			return true;
+		}
+
+		function clear() {
+			items = [];
+			keySet = Object.create(null);
+		}
+
+		function getSnapshot() {
+			var allItems = [];
+			var needsDate = [];
+			var dated = [];
+			var sourceItemsByYear = Object.create(null);
+
+			for (var i = 0; i < items.length; i++) {
+				var itemCopy = cloneItem(items[i]);
+				allItems.push(itemCopy);
+				if (itemCopy.needsDate === true || !isValidDate(itemCopy.year, itemCopy.month, itemCopy.day)) {
+					needsDate.push(itemCopy);
+				} else {
+					dated.push(itemCopy);
+					if (!sourceItemsByYear[itemCopy.year]) {
+						sourceItemsByYear[itemCopy.year] = [];
+					}
+					sourceItemsByYear[itemCopy.year].push(itemCopy);
+				}
+			}
+
+			var entries = pairAndSortEntries(dated);
+			var flatLines = [];
+			var entryBuckets = Object.create(null);
+			var lineBuckets = Object.create(null);
+			var years = [];
+
+			for (var j = 0; j < entries.length; j++) {
+				var entry = entries[j];
+				var line = renderEntryHtml(entry);
+				if (line) {
+					flatLines.push(line);
+				}
+				var year = entry.year;
+				if (!entryBuckets[year]) {
+					entryBuckets[year] = [];
+					lineBuckets[year] = [];
+					years.push(year);
+				}
+				entryBuckets[year].push(entry);
+				if (line) {
+					lineBuckets[year].push(line);
+				}
+			}
+
+			years.sort(function (a, b) {
+				return b - a;
+			});
+
+			var yearGroups = [];
+			var yearGroupMap = Object.create(null);
+			for (var y = 0; y < years.length; y++) {
+				var yearNum = years[y];
+				var yearEntries = entryBuckets[yearNum];
+				var yearHtml = lineBuckets[yearNum].join('\n');
+				var sourceItems = (sourceItemsByYear[yearNum] || []).slice().sort(compareDatedItems);
+				var group = {
+					year: yearNum,
+					sourceItems: sourceItems,
+					entries: yearEntries,
+					entryCount: yearEntries.length,
+					html: yearHtml,
+					copyPayload: yearHtml
+						? {
+							text: yearHtml,
+							toastMessage: 'Copied ' + yearEntries.length + ' ' + yearNum + ' minutes ' + pluralize(yearEntries.length, 'entry', 'entries')
+						}
+						: null
+				};
+				yearGroups.push(group);
+				yearGroupMap[yearNum] = group;
+			}
+
+			var flatHtml = flatLines.join('\n');
+			var unresolvedCount = needsDate.length;
+			var copyAllPayload = flatHtml
+				? {
+					text: flatHtml,
+					toastMessage: unresolvedCount > 0
+						? 'Copied HTML — note: ' + unresolvedCount + ' ' + pluralize(unresolvedCount, 'item still needs a date', 'items still need dates')
+						: 'Formatted minutes HTML copied to clipboard'
+				}
+				: null;
+
+			return {
+				items: allItems,
+				needsDate: needsDate,
+				unresolvedCount: unresolvedCount,
+				yearGroups: yearGroups,
+				flatHtml: flatHtml,
+				copyAllPayload: copyAllPayload,
+				getYearCopyPayload: function (year) {
+					var target = yearGroupMap[Number(year)];
+					return target ? target.copyPayload : null;
+				}
+			};
+		}
+
+		if (Array.isArray(initialAttachments) && initialAttachments.length > 0) {
+			addAttachments(initialAttachments);
+		}
+
+		return {
+			addAttachments: addAttachments,
+			setDate: setDate,
+			setType: setType,
+			setLabel: setLabel,
+			removeItem: removeItem,
+			clear: clear,
+			getSnapshot: getSnapshot
+		};
+	}
+
 	return {
 		MONTH_NAMES: MONTH_NAMES,
 		escapeHtml: escapeHtml,
+		extractBasename: extractBasename,
+		normalizeLabel: normalizeLabel,
 		isValidDate: isValidDate,
 		detectDocType: detectDocType,
 		parseDateFromFilename: parseDateFromFilename,
@@ -687,6 +961,7 @@
 		pairAndSortEntries: pairAndSortEntries,
 		groupEntriesByYear: groupEntriesByYear,
 		renderEntryHtml: renderEntryHtml,
-		formatMinutesHtml: formatMinutesHtml
+		formatMinutesHtml: formatMinutesHtml,
+		createMinutesSession: createMinutesSession
 	};
 }));

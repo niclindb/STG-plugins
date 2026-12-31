@@ -1,5 +1,8 @@
 /**
  * Interactive admin wiring for the STG Toolkit Brand Styles Color Ramp and Quick Font Editor.
+ *
+ * All color generation, override state, contrast tone, and font preview derivation live in
+ * window.STGTK_ColorRamp (assets/color-ramp.js).
  */
 (function () {
 	'use strict';
@@ -29,7 +32,7 @@
 		const stepInputs = {};
 		const stepPreviews = {};
 		const stepCards = {};
-		const manualOverrides = {};
+		const initialColors = {};
 
 		colorRamp.STEPS.forEach(function (step) {
 			const key = String(step);
@@ -38,6 +41,7 @@
 			const card = form.querySelector('.stgtk-swatch-card[data-step="' + key + '"]');
 			if (input) {
 				stepInputs[key] = input;
+				initialColors[key] = input.value;
 			}
 			if (preview) {
 				stepPreviews[key] = preview;
@@ -47,21 +51,15 @@
 			}
 		});
 
-		function isLightHex(hex) {
-			const r = parseInt(hex.slice(1, 3), 16);
-			const g = parseInt(hex.slice(3, 5), 16);
-			const b = parseInt(hex.slice(5, 7), 16);
-			const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-			return luminance > 0.58;
-		}
+		const session = colorRamp.createRampSession(initialColors);
 
-		function paintPreview(stepKey, hex) {
+		function paintPreview(stepKey, hex, tone) {
 			const preview = stepPreviews[stepKey];
 			if (!preview) {
 				return;
 			}
 			preview.style.backgroundColor = hex;
-			if (isLightHex(hex)) {
+			if (tone === 'light') {
 				preview.classList.add('is-light-step');
 				preview.classList.remove('is-dark-step');
 			} else {
@@ -70,59 +68,51 @@
 			}
 		}
 
-		function setOverriddenState(stepKey, overridden) {
-			const card = stepCards[stepKey];
-			if (!card) {
-				return;
+		function applyState(state, options) {
+			const opts = options || {};
+			if (opts.syncBase !== false) {
+				picker.value = state.baseHex;
+				baseHexInput.value = state.baseHex;
+				baseHexInput.classList.remove('is-invalid');
 			}
-			if (overridden) {
-				card.classList.add('is-overridden');
-			} else {
-				card.classList.remove('is-overridden');
-			}
-		}
-
-		function regenerateFromBase(baseHex) {
-			const generated = colorRamp.generateRamp(baseHex);
-			if (!generated) {
-				return;
-			}
-
-			const finalRamp = colorRamp.applyOverrides(generated, manualOverrides);
 
 			colorRamp.STEPS.forEach(function (step) {
 				const key = String(step);
-				const hex = finalRamp[key];
-				if (stepInputs[key]) {
+				const hex = state.values[key];
+				if (stepInputs[key] && opts.skipInputKey !== key) {
 					stepInputs[key].value = hex;
 					stepInputs[key].classList.remove('is-invalid');
 				}
-				paintPreview(key, hex);
-				setOverriddenState(key, Object.prototype.hasOwnProperty.call(manualOverrides, key));
+				paintPreview(key, hex, state.tones[key]);
+				if (stepCards[key]) {
+					if (Object.prototype.hasOwnProperty.call(state.overrides, key)) {
+						stepCards[key].classList.add('is-overridden');
+					} else {
+						stepCards[key].classList.remove('is-overridden');
+					}
+				}
 			});
 		}
 
+		// Sync initial swatch contrast tones with STGTK_ColorRamp.getContrastTone().
+		applyState(session.getState());
+
 		picker.addEventListener('input', function () {
-			const normalized = colorRamp.normalizeHex(picker.value);
-			if (!normalized) {
-				return;
+			const res = session.setBaseHex(picker.value);
+			if (res.ok) {
+				applyState(res.state);
 			}
-			baseHexInput.value = normalized;
-			baseHexInput.classList.remove('is-invalid');
-			delete manualOverrides['10'];
-			regenerateFromBase(normalized);
 		});
 
 		baseHexInput.addEventListener('input', function () {
-			const normalized = colorRamp.normalizeHex(baseHexInput.value);
-			if (!normalized) {
+			const res = session.setBaseHex(baseHexInput.value);
+			if (!res.ok) {
 				baseHexInput.classList.add('is-invalid');
 				return;
 			}
 			baseHexInput.classList.remove('is-invalid');
-			picker.value = normalized;
-			delete manualOverrides['10'];
-			regenerateFromBase(normalized);
+			picker.value = res.state.baseHex;
+			applyState(res.state, { syncBase: false });
 		});
 
 		baseHexInput.addEventListener('blur', function () {
@@ -142,32 +132,23 @@
 
 			input.addEventListener('input', function () {
 				const raw = input.value.trim();
-				if (raw === '') {
-					delete manualOverrides[key];
-					setOverriddenState(key, false);
-					return;
-				}
-
-				const normalized = colorRamp.normalizeHex(raw);
-				if (!normalized) {
+				const res = session.setStepOverride(key, raw);
+				if (!res.ok) {
 					input.classList.add('is-invalid');
 					return;
 				}
 
 				input.classList.remove('is-invalid');
-				paintPreview(key, normalized);
-
 				if (key === '10') {
-					picker.value = normalized;
-					baseHexInput.value = normalized;
-					baseHexInput.classList.remove('is-invalid');
-					delete manualOverrides['10'];
-					regenerateFromBase(normalized);
+					applyState(res.state, { skipInputKey: '10' });
 					return;
 				}
 
-				manualOverrides[key] = normalized;
-				setOverriddenState(key, true);
+				// When blanked, restore the generated value on the input immediately.
+				applyState(res.state, {
+					syncBase: false,
+					skipInputKey: raw === '' ? null : key,
+				});
 			});
 
 			input.addEventListener('blur', function () {
@@ -181,18 +162,7 @@
 
 		if (resetBtn) {
 			resetBtn.addEventListener('click', function () {
-				Object.keys(manualOverrides).forEach(function (key) {
-					delete manualOverrides[key];
-				});
-
-				const normalized = colorRamp.normalizeHex(baseHexInput.value) || colorRamp.normalizeHex(picker.value);
-				if (!normalized) {
-					return;
-				}
-
-				baseHexInput.value = normalized;
-				picker.value = normalized;
-				regenerateFromBase(normalized);
+				applyState(session.resetOverrides());
 			});
 		}
 
@@ -226,7 +196,8 @@
 
 	function initQuickFontEditor() {
 		const form = document.getElementById('stgtk-quick-fonts-form');
-		if (!form) {
+		const colorRamp = window.STGTK_ColorRamp;
+		if (!form || !colorRamp || typeof colorRamp.deriveFontRowPreview !== 'function') {
 			return;
 		}
 
@@ -247,31 +218,27 @@
 				return;
 			}
 
-			const role = roleSelect.value;
-			const currentFont = (row.getAttribute('data-current-font') || '').trim();
-			const currentWeight = (row.getAttribute('data-current-weight') || '').trim();
-			const currentSize = (row.getAttribute('data-current-size') || '').trim();
-			const currentUnit = (row.getAttribute('data-current-unit') || 'px').trim();
-
-			const customFamily = familyOverride ? familyOverride.value.trim() : '';
-			const customWeight = weightOverride ? weightOverride.value.trim() : '';
-			const customSize = sizeOverride ? sizeOverride.value.trim() : '';
-			const customUnit = unitOverride ? unitOverride.value.trim() : currentUnit;
-
-			let overrideCount = 0;
-			if (customFamily !== '') {
-				overrideCount++;
-			}
-			if (customWeight !== '') {
-				overrideCount++;
-			}
-			if (customSize !== '') {
-				overrideCount++;
-			}
+			const derived = colorRamp.deriveFontRowPreview(
+				{
+					role: roleSelect.value,
+					currentFont: row.getAttribute('data-current-font') || '',
+					currentWeight: row.getAttribute('data-current-weight') || '',
+					currentSize: row.getAttribute('data-current-size') || '',
+					currentUnit: row.getAttribute('data-current-unit') || 'px',
+					customFamily: familyOverride ? familyOverride.value : '',
+					customWeight: weightOverride ? weightOverride.value : '',
+					customSize: sizeOverride ? sizeOverride.value : '',
+					customUnit: unitOverride ? unitOverride.value : '',
+				},
+				{
+					heading: headingSelect ? headingSelect.value : '',
+					body: bodySelect ? bodySelect.value : '',
+				}
+			);
 
 			if (countBadge) {
-				if (overrideCount > 0) {
-					countBadge.textContent = String(overrideCount);
+				if (derived.overrideCount > 0) {
+					countBadge.textContent = String(derived.overrideCount);
 					countBadge.hidden = false;
 				} else {
 					countBadge.textContent = '';
@@ -279,41 +246,10 @@
 				}
 			}
 
-			if (role === 'unchanged') {
-				row.classList.add('is-unchanged');
-				row.classList.remove('is-pending-change');
-				preview.textContent = '';
-				preview.setAttribute('data-preview-font', '');
-				return;
-			}
-
-			row.classList.remove('is-unchanged');
-
-			const bulkFont = role === 'heading'
-				? (headingSelect ? headingSelect.value.trim() : '')
-				: (bodySelect ? bodySelect.value.trim() : '');
-			const nextFont = customFamily !== '' ? customFamily : bulkFont;
-
-			const changes = [];
-			if (nextFont !== '' && nextFont !== currentFont) {
-				changes.push(nextFont);
-			}
-			if (customWeight !== '' && customWeight !== currentWeight) {
-				changes.push('w' + customWeight);
-			}
-			if (customSize !== '' && (customSize !== currentSize || customUnit !== currentUnit)) {
-				changes.push(customSize + customUnit);
-			}
-
-			if (changes.length > 0) {
-				row.classList.add('is-pending-change');
-				preview.textContent = '\u2192 ' + changes.join(', ');
-				preview.setAttribute('data-preview-font', nextFont !== '' ? nextFont : currentFont);
-			} else {
-				row.classList.remove('is-pending-change');
-				preview.textContent = '';
-				preview.setAttribute('data-preview-font', '');
-			}
+			row.classList.toggle('is-unchanged', derived.isUnchanged);
+			row.classList.toggle('is-pending-change', derived.hasPendingChange);
+			preview.textContent = derived.previewText;
+			preview.setAttribute('data-preview-font', derived.previewFont);
 		}
 
 		function updateAllRows() {

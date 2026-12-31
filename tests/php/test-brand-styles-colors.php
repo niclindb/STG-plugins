@@ -1,125 +1,34 @@
 <?php
 /**
- * Unit tests for Brand Styles color ramp detection, in-place Kit updates, and Kit Snapshot revert.
+ * Unit tests for Brand Styles color ramp detection, in-place Kit updates, Kit Snapshot revert,
+ * editor state, contrast tone, and Brand_Styles_Module submission handling.
  *
  * @package STG_Toolkit
  */
 
 declare( strict_types=1 );
 
-$brand_dir = dirname( __DIR__, 2 ) . '/stg-toolkit/modules/brand-styles';
-
-require_once $brand_dir . '/includes/interface-kit-adapter.php';
-require_once $brand_dir . '/includes/class-brand-styles-service.php';
-
-use STG_Toolkit\Brand_Styles\Brand_Styles_Service;
-use STG_Toolkit\Brand_Styles\Kit_Adapter_Interface;
-
-/**
- * In-memory Kit adapter stub for unit tests.
- */
-class STGTK_Test_Kit_Adapter implements Kit_Adapter_Interface {
-	/**
-	 * @var bool
-	 */
-	public $available = true;
-
-	/**
-	 * @var array<string, mixed>|null
-	 */
-	public $settings;
-
-	/**
-	 * @var array<string, mixed>|null
-	 */
-	public $snapshot = null;
-
-	/**
-	 * @var int
-	 */
-	public $save_kit_calls = 0;
-
-	/**
-	 * @var int
-	 */
-	public $save_snapshot_calls = 0;
-
-	/**
-	 * @var int
-	 */
-	public $clear_cache_calls = 0;
-
-	/**
-	 * @param array<string, mixed>|null $settings Initial kit settings.
-	 */
-	public function __construct( ?array $settings = null ) {
-		$this->settings = $settings;
-	}
-
-	/**
-	 * @return bool
-	 */
-	public function is_available(): bool {
-		return $this->available;
-	}
-
-	/**
-	 * @return array<string, mixed>|null
-	 */
-	public function get_kit_settings(): ?array {
-		return $this->settings;
-	}
-
-	/**
-	 * @param array<string, mixed> $settings New settings.
-	 * @return bool
-	 */
-	public function save_kit_settings( array $settings ): bool {
-		$this->save_kit_calls++;
-		$this->settings = $settings;
-		return true;
-	}
-
-	/**
-	 * @return array<string, mixed>|null
-	 */
-	public function get_snapshot(): ?array {
-		return $this->snapshot;
-	}
-
-	/**
-	 * @param array<string, mixed> $snapshot Snapshot data.
-	 * @return bool
-	 */
-	public function save_snapshot( array $snapshot ): bool {
-		$this->save_snapshot_calls++;
-		$this->snapshot = $snapshot;
-		return true;
-	}
-
-	/**
-	 * @return void
-	 */
-	public function clear_css_cache(): void {
-		$this->clear_cache_calls++;
-	}
-
-	/**
-	 * @return array<string, array<int, string>>
-	 */
-	public function get_available_fonts(): array {
-		return array(
-			'google' => array( 'Inter', 'Roboto' ),
-			'system' => array( 'Arial', 'Georgia' ),
-			'custom' => array(),
-		);
-	}
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__, 2 ) . '/' );
 }
+
+$plugin_dir = dirname( __DIR__, 2 ) . '/stg-toolkit';
+$brand_dir  = $plugin_dir . '/modules/brand-styles';
+
+require_once $plugin_dir . '/includes/interface-module.php';
+require_once $plugin_dir . '/includes/class-module-manager.php';
+require_once $plugin_dir . '/includes/class-admin-page.php';
+require_once $brand_dir . '/module.php';
+require_once __DIR__ . '/helpers/class-fake-kit-adapter.php';
+
+use STG_Toolkit\Brand_Styles\Brand_Styles_Module;
+use STG_Toolkit\Brand_Styles\Brand_Styles_Page;
+use STG_Toolkit\Brand_Styles\Brand_Styles_Service;
 
 /**
  * Helper to build an 11-step Elementor global color array.
  *
- * @param string $prefix Color title prefix (e.g. 'primary' or 'cornflower').
+ * @param string $prefix    Color title prefix (e.g. 'primary' or 'cornflower').
  * @param string $id_prefix ID prefix.
  * @return array<int, array<string, string>>
  */
@@ -153,7 +62,6 @@ function stgtk_make_ramp_tokens( string $prefix, string $id_prefix = 'tok' ): ar
 /**
  * Helper to build a full step=>hex map for saving.
  *
- * @param string $base_byte Hex prefix byte variation for deterministic distinct values.
  * @return array<string, string>
  */
 function stgtk_make_new_hex_map(): array {
@@ -190,7 +98,7 @@ stgtk_test(
 			)
 		);
 
-		$adapter = new STGTK_Test_Kit_Adapter(
+		$adapter = new STGTK_Fake_Kit_Adapter(
 			array(
 				'system_colors' => array(
 					array(
@@ -217,7 +125,7 @@ stgtk_test(
 stgtk_test(
 	'prefers primary-* ramp when multiple 11-step ramps exist',
 	function (): void {
-		$adapter = new STGTK_Test_Kit_Adapter(
+		$adapter = new STGTK_Fake_Kit_Adapter(
 			array(
 				'system_colors' => array(),
 				'custom_colors' => array_merge(
@@ -233,6 +141,61 @@ stgtk_test(
 
 		stgtk_assert_same( array( 'primary', 'alpha', 'cornflower' ), array_keys( $ramps ) );
 		stgtk_assert_same( 'primary', $service->get_primary_ramp_prefix( $ramps ) );
+	}
+);
+
+stgtk_test(
+	'get_editor_state exposes complete UI payload without raw settings and handles unavailable adapters',
+	function (): void {
+		$adapter = new STGTK_Fake_Kit_Adapter(
+			array(
+				'system_colors'     => array(),
+				'custom_colors'     => array_merge(
+					stgtk_make_ramp_tokens( 'cornflower', 'corn' ),
+					stgtk_make_ramp_tokens( 'primary', 'prim' )
+				),
+				'system_typography' => array(
+					array(
+						'_id'                    => 'primary',
+						'title'                  => 'Primary',
+						'typography_font_family' => 'Montserrat',
+					),
+				),
+				'custom_typography' => array(),
+			)
+		);
+		$adapter->snapshot = array( 'created_at' => '2026-01-01T00:00:00+00:00' );
+
+		$service = new Brand_Styles_Service( $adapter );
+		$state   = $service->get_editor_state( 'CORNFLOWER' );
+
+		stgtk_assert_true( $state['available'] );
+		stgtk_assert_same( 'cornflower', $state['active_ramp'] );
+		stgtk_assert_same( array( 'primary', 'cornflower' ), array_keys( $state['ramps'] ) );
+		stgtk_assert_same( 1, count( $state['typography_presets'] ) );
+		stgtk_assert_same( $adapter->available_fonts, $state['available_fonts'] );
+		stgtk_assert_same( $adapter->snapshot, $state['snapshot'] );
+
+		$fallback_state = $service->get_editor_state( 'missing' );
+		stgtk_assert_same( 'primary', $fallback_state['active_ramp'] );
+
+		$adapter->available = false;
+		$unavail_state      = $service->get_editor_state();
+		stgtk_assert_false( $unavail_state['available'] );
+		stgtk_assert_same( array(), $unavail_state['ramps'] );
+		stgtk_assert_same( null, $unavail_state['active_ramp'] );
+	}
+);
+
+stgtk_test(
+	'get_contrast_tone uses sRGB relative luminance threshold > 0.58 matching JS',
+	function (): void {
+		stgtk_assert_same( 'dark', Brand_Styles_Service::get_contrast_tone( '#0F1724' ) );
+		stgtk_assert_same( 'dark', Brand_Styles_Service::get_contrast_tone( '#4D71B1' ) );
+		stgtk_assert_same( 'light', Brand_Styles_Service::get_contrast_tone( '#94A9D0' ) );
+		stgtk_assert_same( 'light', Brand_Styles_Service::get_contrast_tone( '#F8F9FC' ) );
+		stgtk_assert_same( 'light', Brand_Styles_Service::get_contrast_tone( '#fff' ) );
+		stgtk_assert_same( 'dark', Brand_Styles_Service::get_contrast_tone( 'invalid' ) );
 	}
 );
 
@@ -273,7 +236,7 @@ stgtk_test(
 			),
 		);
 
-		$adapter = new STGTK_Test_Kit_Adapter(
+		$adapter = new STGTK_Fake_Kit_Adapter(
 			array(
 				'system_colors'     => $initial_system,
 				'custom_colors'     => $initial_custom,
@@ -326,7 +289,7 @@ stgtk_test(
 			'container_width'   => array( 'size' => 1200, 'unit' => 'px' ),
 		);
 
-		$adapter = new STGTK_Test_Kit_Adapter( $initial_settings );
+		$adapter = new STGTK_Fake_Kit_Adapter( $initial_settings );
 		$service = new Brand_Styles_Service( $adapter );
 
 		$save_result = $service->save_color_ramp( 'primary', stgtk_make_new_hex_map() );
@@ -358,9 +321,9 @@ stgtk_test(
 	'returns graceful errors without saving snapshot or clearing cache when unavailable, missing ramp, or invalid hex',
 	function (): void {
 		// Unavailable adapter.
-		$unavailable = new STGTK_Test_Kit_Adapter( array( 'custom_colors' => stgtk_make_ramp_tokens( 'primary' ) ) );
+		$unavailable            = new STGTK_Fake_Kit_Adapter( array( 'custom_colors' => stgtk_make_ramp_tokens( 'primary' ) ) );
 		$unavailable->available = false;
-		$service_unavail = new Brand_Styles_Service( $unavailable );
+		$service_unavail        = new Brand_Styles_Service( $unavailable );
 
 		$res = $service_unavail->save_color_ramp( 'primary', stgtk_make_new_hex_map() );
 		stgtk_assert_false( $res['ok'] );
@@ -368,19 +331,19 @@ stgtk_test(
 		stgtk_assert_same( 0, $unavailable->clear_cache_calls );
 
 		// Missing ramp.
-		$no_ramp = new STGTK_Test_Kit_Adapter( array( 'custom_colors' => array() ) );
+		$no_ramp         = new STGTK_Fake_Kit_Adapter( array( 'custom_colors' => array() ) );
 		$service_no_ramp = new Brand_Styles_Service( $no_ramp );
-		$res2 = $service_no_ramp->save_color_ramp( 'primary', stgtk_make_new_hex_map() );
+		$res2            = $service_no_ramp->save_color_ramp( 'primary', stgtk_make_new_hex_map() );
 		stgtk_assert_false( $res2['ok'] );
 		stgtk_assert_same( 0, $no_ramp->save_snapshot_calls );
 		stgtk_assert_same( 0, $no_ramp->clear_cache_calls );
 
 		// Invalid hex.
-		$bad_hex_adapter = new STGTK_Test_Kit_Adapter( array( 'custom_colors' => stgtk_make_ramp_tokens( 'primary' ) ) );
+		$bad_hex_adapter = new STGTK_Fake_Kit_Adapter( array( 'custom_colors' => stgtk_make_ramp_tokens( 'primary' ) ) );
 		$service_bad_hex = new Brand_Styles_Service( $bad_hex_adapter );
-		$bad_map = stgtk_make_new_hex_map();
-		$bad_map['50'] = 'not-hex';
-		$res3 = $service_bad_hex->save_color_ramp( 'primary', $bad_map );
+		$bad_map         = stgtk_make_new_hex_map();
+		$bad_map['50']   = 'not-hex';
+		$res3            = $service_bad_hex->save_color_ramp( 'primary', $bad_map );
 		stgtk_assert_false( $res3['ok'] );
 		stgtk_assert_same( 0, $bad_hex_adapter->save_snapshot_calls );
 		stgtk_assert_same( 0, $bad_hex_adapter->save_kit_calls );
@@ -391,5 +354,47 @@ stgtk_test(
 		stgtk_assert_false( $res4['ok'] );
 		stgtk_assert_same( 0, $bad_hex_adapter->save_kit_calls );
 		stgtk_assert_same( 0, $bad_hex_adapter->clear_cache_calls );
+	}
+);
+
+stgtk_test(
+	'Brand_Styles_Module::handle_submission sanitizes inputs and routes color save, revert, and unknown actions',
+	function (): void {
+		$adapter = new STGTK_Fake_Kit_Adapter(
+			array(
+				'system_colors' => array(),
+				'custom_colors' => stgtk_make_ramp_tokens( 'primary', 'p' ),
+			)
+		);
+		$module  = new Brand_Styles_Module( new Brand_Styles_Service( $adapter ) );
+
+		$save_flash = $module->handle_submission(
+			Brand_Styles_Page::SAVE_ACTION,
+			array(
+				'stgtk_ramp_prefix' => "  primary\n",
+				'stgtk_steps'       => stgtk_make_new_hex_map(),
+			)
+		);
+		stgtk_assert_same( 'saved', $save_flash['status'] );
+		stgtk_assert_same( 11, $save_flash['updated'] );
+		stgtk_assert_same( '', $save_flash['error'] );
+		stgtk_assert_same( 'primary', $save_flash['ramp'] );
+
+		$bad_flash = $module->handle_submission(
+			Brand_Styles_Page::SAVE_ACTION,
+			array(
+				'stgtk_ramp_prefix' => 'primary',
+				'stgtk_steps'       => array( '10' => array( 'not-scalar' ) ),
+			)
+		);
+		stgtk_assert_same( 'error', $bad_flash['status'] );
+		stgtk_assert_true( '' !== $bad_flash['error'] );
+
+		$revert_flash = $module->handle_submission( Brand_Styles_Page::REVERT_ACTION, array() );
+		stgtk_assert_same( 'reverted', $revert_flash['status'] );
+		stgtk_assert_same( '', $revert_flash['error'] );
+
+		$unknown_flash = $module->handle_submission( 'stgtk_unknown', array() );
+		stgtk_assert_same( 'error', $unknown_flash['status'] );
 	}
 );

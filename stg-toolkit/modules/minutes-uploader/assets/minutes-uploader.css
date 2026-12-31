@@ -3,6 +3,28 @@
  * Strictly scoped under .stgtk- to avoid collisions with Elementor or legacy plugins.
  */
 
+:root {
+	--stgtk-dark-surface: #1f2124;
+	--stgtk-dark-surface-subtle: #2a2d31;
+	--stgtk-dark-surface-hover: #34383d;
+	--stgtk-dark-border: #404349;
+	--stgtk-dark-text: #e6e8ea;
+	--stgtk-dark-text-muted: #a4a9b0;
+	--stgtk-dark-accent: #6c66ff;
+	--stgtk-dark-accent-hover: #837eff;
+	--stgtk-dark-accent-contrast: #ffffff;
+	--stgtk-dark-success-bg: #163022;
+	--stgtk-dark-success-border: #2f6e49;
+	--stgtk-dark-success-text: #9ee2b7;
+	--stgtk-dark-error-bg: #361c1d;
+	--stgtk-dark-error-border: #7a3739;
+	--stgtk-dark-error-text: #f5b4b4;
+	--stgtk-dark-warn-bg: #332914;
+	--stgtk-dark-warn-border: #8a6b1f;
+	--stgtk-dark-warn-text: #f7dc8d;
+	--stgtk-dark-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
 .stgtk-modal-backdrop,
 .stgtk-fallback-btn,
 .stgtk-toast {
@@ -21,6 +43,9 @@
 	--stgtk-error-bg: #fdecec;
 	--stgtk-error-border: #e59898;
 	--stgtk-error-text: #7d1d1d;
+	--stgtk-warn-bg: #fff8e6;
+	--stgtk-warn-border: #e5c365;
+	--stgtk-warn-text: #6b4e00;
 	--stgtk-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
 	--stgtk-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
 }
@@ -29,22 +54,25 @@
 	.stgtk-modal-backdrop,
 	.stgtk-fallback-btn,
 	.stgtk-toast {
-		--stgtk-surface: #1f2124;
-		--stgtk-surface-subtle: #2a2d31;
-		--stgtk-surface-hover: #34383d;
-		--stgtk-border: #404349;
-		--stgtk-text: #e6e8ea;
-		--stgtk-text-muted: #a4a9b0;
-		--stgtk-accent: #6c66ff;
-		--stgtk-accent-hover: #837eff;
-		--stgtk-accent-contrast: #ffffff;
-		--stgtk-success-bg: #163022;
-		--stgtk-success-border: #2f6e49;
-		--stgtk-success-text: #9ee2b7;
-		--stgtk-error-bg: #361c1d;
-		--stgtk-error-border: #7a3739;
-		--stgtk-error-text: #f5b4b4;
-		--stgtk-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+		--stgtk-surface: var(--stgtk-dark-surface);
+		--stgtk-surface-subtle: var(--stgtk-dark-surface-subtle);
+		--stgtk-surface-hover: var(--stgtk-dark-surface-hover);
+		--stgtk-border: var(--stgtk-dark-border);
+		--stgtk-text: var(--stgtk-dark-text);
+		--stgtk-text-muted: var(--stgtk-dark-text-muted);
+		--stgtk-accent: var(--stgtk-dark-accent);
+		--stgtk-accent-hover: var(--stgtk-dark-accent-hover);
+		--stgtk-accent-contrast: var(--stgtk-dark-accent-contrast);
+		--stgtk-success-bg: var(--stgtk-dark-success-bg);
+		--stgtk-success-border: var(--stgtk-dark-success-border);
+		--stgtk-success-text: var(--stgtk-dark-success-text);
+		--stgtk-error-bg: var(--stgtk-dark-error-bg);
+		--stgtk-error-border: var(--stgtk-dark-error-border);
+		--stgtk-error-text: var(--stgtk-dark-error-text);
+		--stgtk-warn-bg: var(--stgtk-dark-warn-bg);
+		--stgtk-warn-border: var(--stgtk-dark-warn-border);
+		--stgtk-warn-text: var(--stgtk-dark-warn-text);
+		--stgtk-shadow: var(--stgtk-dark-shadow);
 	}
 }
 
@@ -54,22 +82,25 @@
 .e-theme-dark .stgtk-modal-backdrop,
 .e-theme-dark .stgtk-fallback-btn,
 .e-theme-dark .stgtk-toast {
-	--stgtk-surface: #1f2124;
-	--stgtk-surface-subtle: #2a2d31;
-	--stgtk-surface-hover: #34383d;
-	--stgtk-border: #404349;
-	--stgtk-text: #e6e8ea;
-	--stgtk-text-muted: #a4a9b0;
-	--stgtk-accent: #6c66ff;
-	--stgtk-accent-hover: #837eff;
-	--stgtk-accent-contrast: #ffffff;
-	--stgtk-success-bg: #163022;
-	--stgtk-success-border: #2f6e49;
-	--stgtk-success-text: #9ee2b7;
-	--stgtk-error-bg: #361c1d;
-	--stgtk-error-border: #7a3739;
-	--stgtk-error-text: #f5b4b4;
-	--stgtk-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+	--stgtk-surface: var(--stgtk-dark-surface);
+	--stgtk-surface-subtle: var(--stgtk-dark-surface-subtle);
+	--stgtk-surface-hover: var(--stgtk-dark-surface-hover);
+	--stgtk-border: var(--stgtk-dark-border);
+	--stgtk-text: var(--stgtk-dark-text);
+	--stgtk-text-muted: var(--stgtk-dark-text-muted);
+	--stgtk-accent: var(--stgtk-dark-accent);
+	--stgtk-accent-hover: var(--stgtk-dark-accent-hover);
+	--stgtk-accent-contrast: var(--stgtk-dark-accent-contrast);
+	--stgtk-success-bg: var(--stgtk-dark-success-bg);
+	--stgtk-success-border: var(--stgtk-dark-success-border);
+	--stgtk-success-text: var(--stgtk-dark-success-text);
+	--stgtk-error-bg: var(--stgtk-dark-error-bg);
+	--stgtk-error-border: var(--stgtk-dark-error-border);
+	--stgtk-error-text: var(--stgtk-dark-error-text);
+	--stgtk-warn-bg: var(--stgtk-dark-warn-bg);
+	--stgtk-warn-border: var(--stgtk-dark-warn-border);
+	--stgtk-warn-text: var(--stgtk-dark-warn-text);
+	--stgtk-shadow: var(--stgtk-dark-shadow);
 }
 
 /* Ensure HTML hidden attribute always wins over flex/block display rules. */
@@ -77,8 +108,12 @@
 .stgtk-tab-panel[hidden],
 .stgtk-modal-status[hidden],
 .stgtk-quick-url-results[hidden],
-.stgtk-fallback-empty[hidden],
-.stgtk-fallback-list[hidden],
+.stgtk-needs-date-section[hidden],
+.stgtk-formatter-years[hidden],
+.stgtk-formatter-all-preview[hidden],
+.stgtk-formatter-toolbar-note[hidden],
+.stgtk-formatter-empty[hidden],
+.stgtk-formatter-list[hidden],
 .stgtk-toast[hidden] {
 	display: none !important;
 }
@@ -348,62 +383,6 @@
 	background: var(--stgtk-surface-hover);
 }
 
-/* Standalone Formatter placeholder list */
-.stgtk-fallback-empty {
-	margin: 0;
-	font-size: 13px;
-	color: var(--stgtk-text-muted);
-}
-
-.stgtk-fallback-heading {
-	margin: 0 0 8px;
-	font-size: 12px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	color: var(--stgtk-text-muted);
-}
-
-.stgtk-fallback-list {
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	border: 1px solid var(--stgtk-border);
-	border-radius: 6px;
-	background: var(--stgtk-surface-subtle);
-	overflow: hidden;
-}
-
-.stgtk-fallback-item {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	padding: 10px 12px;
-	border-top: 1px solid var(--stgtk-border);
-	font-size: 13px;
-}
-
-.stgtk-fallback-item:first-child {
-	border-top: 0;
-}
-
-.stgtk-fallback-filename {
-	font-weight: 600;
-	color: var(--stgtk-text);
-	word-break: break-word;
-}
-
-.stgtk-fallback-url {
-	font-size: 12px;
-	color: var(--stgtk-accent);
-	text-decoration: none;
-	word-break: break-all;
-}
-
-.stgtk-fallback-url:hover {
-	text-decoration: underline;
-}
-
 /* Quick Media URL tab */
 .stgtk-quick-url-results {
 	margin-top: 4px;
@@ -445,7 +424,7 @@
 	gap: 8px;
 }
 
-/* Footer */
+/* Footer & Accordion Snippet helper */
 .stgtk-modal-footer {
 	display: flex;
 	flex-wrap: wrap;
@@ -463,6 +442,19 @@
 	align-items: center;
 	gap: 8px;
 	min-height: 20px;
+}
+
+.stgtk-accordion-helper {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.stgtk-accordion-helper-note {
+	font-size: 12px;
+	line-height: 1.3;
+	color: var(--stgtk-text-muted);
 }
 
 /* Fallback toast when Elementor notifications API is unavailable */
@@ -483,66 +475,11 @@
 	line-height: 1.4;
 }
 
-@media (max-width: 640px) {
-	.stgtk-modal-backdrop {
-		padding: 12px 8px;
-	}
-
-	.stgtk-modal {
-		max-height: calc(100vh - 24px);
-		border-radius: 8px;
-	}
-
-	.stgtk-modal-header,
-	.stgtk-modal-body,
-	.stgtk-modal-footer {
-		padding-left: 14px;
-		padding-right: 14px;
-	}
-
-	.stgtk-tabs {
-		padding-left: 14px;
-		padding-right: 14px;
-	}
-}
-
 /* Minutes Formatter — Needs Date review, meeting labels, and per-year cards */
-.stgtk-needs-date-section,
-.stgtk-formatter-toolbar-note {
-	--stgtk-warn-bg: #fff8e6;
-	--stgtk-warn-border: #e5c365;
-	--stgtk-warn-text: #6b4e00;
-}
-
-@media (prefers-color-scheme: dark) {
-	.stgtk-needs-date-section,
-	.stgtk-formatter-toolbar-note {
-		--stgtk-warn-bg: #332914;
-		--stgtk-warn-border: #8a6b1f;
-		--stgtk-warn-text: #f7dc8d;
-	}
-}
-
-.elementor-editor-dark .stgtk-needs-date-section,
-.elementor-editor-dark .stgtk-formatter-toolbar-note,
-.e-theme-dark .stgtk-needs-date-section,
-.e-theme-dark .stgtk-formatter-toolbar-note {
-	--stgtk-warn-bg: #332914;
-	--stgtk-warn-border: #8a6b1f;
-	--stgtk-warn-text: #f7dc8d;
-}
-
-.stgtk-needs-date-section[hidden],
-.stgtk-formatter-years[hidden],
-.stgtk-formatter-all-preview[hidden],
-.stgtk-formatter-toolbar-note[hidden],
-.stgtk-formatter-empty[hidden],
-.stgtk-formatter-list[hidden] {
-	display: none !important;
-}
-
 .stgtk-formatter-empty {
 	margin: 0 0 16px;
+	font-size: 13px;
+	color: var(--stgtk-text-muted);
 }
 
 .stgtk-formatter-toolbar-note {
@@ -789,6 +726,23 @@
 }
 
 @media (max-width: 640px) {
+	.stgtk-modal-backdrop {
+		padding: 12px 8px;
+	}
+
+	.stgtk-modal {
+		max-height: calc(100vh - 24px);
+		border-radius: 8px;
+	}
+
+	.stgtk-modal-header,
+	.stgtk-modal-body,
+	.stgtk-modal-footer,
+	.stgtk-tabs {
+		padding-left: 14px;
+		padding-right: 14px;
+	}
+
 	.stgtk-formatter-controls {
 		width: 100%;
 	}

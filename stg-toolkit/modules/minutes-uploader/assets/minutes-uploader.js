@@ -23,10 +23,6 @@
 		tabQuickUrl: rawI18n.tabQuickUrl || 'Quick Media URL',
 		mediaTitle: rawI18n.mediaTitle || 'Upload or Select Files',
 		mediaButton: rawI18n.mediaButton || 'Use Selected Files',
-		formatterIntro: rawI18n.formatterIntro || 'Upload or select Minutes and Agenda files from the Media Library.',
-		formatterPickBtn: rawI18n.formatterPickBtn || 'Upload / Select Files',
-		formatterSelected: rawI18n.formatterSelected || 'Selected files',
-		formatterEmpty: rawI18n.formatterEmpty || 'No files selected yet.',
 		quickUrlIntro: rawI18n.quickUrlIntro || 'Upload or select one or more files to immediately copy their URLs (one per line) to your clipboard.',
 		quickUrlPickBtn: rawI18n.quickUrlPickBtn || 'Upload / Select & Copy URLs',
 		quickUrlLastCopied: rawI18n.quickUrlLastCopied || 'Last copied URLs',
@@ -35,6 +31,10 @@
 		copiedManyUrls: rawI18n.copiedManyUrls || 'Copied %d URLs to clipboard.',
 		copySuccess: rawI18n.copySuccess || 'Copied to clipboard.',
 		copyFailed: rawI18n.copyFailed || 'Could not copy automatically. Select the text below and copy manually.',
+		copySnippetButton: rawI18n.copySnippetButton || 'Copy Accordion Snippet',
+		copySnippetNote: rawI18n.copySnippetNote || 'Works automatically on year-titled accordions; add CSS class minutes-accordion only for tabs without a year in their title.',
+		copySnippetToast: rawI18n.copySnippetToast || 'Accordion CSS & script snippet copied to clipboard',
+		copyFailedToast: rawI18n.copyFailedToast || 'Could not copy to clipboard — please copy manually',
 		mediaUnavailable: rawI18n.mediaUnavailable || 'WordPress media uploader is not available on this screen.',
 		noUrlsSelected: rawI18n.noUrlsSelected || 'No file URLs were found in the selection.'
 	};
@@ -45,9 +45,6 @@
 		activeTab: 'formatter',
 		lastFocusedElement: null,
 		lastCopiedUrls: '',
-		formatterMounted: false,
-		formatterCallbacks: [],
-		footerHelperCallbacks: [],
 		actionRegistered: false,
 		fallbackScheduled: false,
 		registerTimer: null,
@@ -64,8 +61,6 @@
 		panelFormatter: null,
 		panelQuickUrl: null,
 		formatterRoot: null,
-		fallbackEmpty: null,
-		fallbackList: null,
 		quickUrlResults: null,
 		quickUrlOutput: null,
 		footerHelpers: null,
@@ -206,7 +201,7 @@
 		}, 3500);
 	}
 
-	function showToast(message) {
+	function showToast(message, type) {
 		var text = message == null ? '' : String(message);
 		if (!text) {
 			return;
@@ -228,7 +223,7 @@
 
 		if (!notified) {
 			if (state.isOpen && els.status) {
-				showInlineStatus(text, 'success');
+				showInlineStatus(text, type || 'success');
 			} else {
 				showFallbackToast(text);
 			}
@@ -277,7 +272,7 @@
 
 		var finish = function (success) {
 			if (success && toastMessage) {
-				showToast(toastMessage);
+				showToast(toastMessage, 'success');
 			}
 			return success;
 		};
@@ -300,20 +295,6 @@
 		return Promise.resolve(finish(legacyExecCommandCopy(value)));
 	}
 
-	function extractBasename(url) {
-		if (!url) {
-			return '';
-		}
-		var cleanPath = String(url).split(/[?#]/)[0];
-		var segments = cleanPath.split('/');
-		var last = segments[segments.length - 1] || '';
-		try {
-			return decodeURIComponent(last);
-		} catch (e) {
-			return last;
-		}
-	}
-
 	function normalizeAttachment(raw) {
 		var data = raw && typeof raw.toJSON === 'function' ? raw.toJSON() : (raw || {});
 		var url = typeof data.url === 'string' ? data.url : '';
@@ -321,7 +302,7 @@
 		if (typeof data.filename === 'string' && data.filename.trim() !== '') {
 			filename = data.filename.trim();
 		} else {
-			filename = extractBasename(url);
+			filename = window.STGTK_MinutesFormatter.extractBasename(url);
 		}
 		var title = typeof data.title === 'string' ? data.title : '';
 		var id = typeof data.id === 'number' ? data.id : (parseInt(data.id, 10) || 0);
@@ -337,7 +318,7 @@
 	function openMediaPicker(onSelect) {
 		if (!window.wp || typeof window.wp.media !== 'function') {
 			showInlineStatus(i18n.mediaUnavailable, 'error');
-			showToast(i18n.mediaUnavailable);
+			showToast(i18n.mediaUnavailable, 'error');
 			return null;
 		}
 
@@ -383,93 +364,6 @@
 		return frame;
 	}
 
-	function renderFallbackFiles(files) {
-		if (!els.fallbackList || !els.fallbackEmpty) {
-			return;
-		}
-
-		while (els.fallbackList.firstChild) {
-			els.fallbackList.removeChild(els.fallbackList.firstChild);
-		}
-
-		if (!files || !files.length) {
-			els.fallbackList.hidden = true;
-			els.fallbackEmpty.hidden = false;
-			return;
-		}
-
-		els.fallbackEmpty.hidden = true;
-		els.fallbackList.hidden = false;
-
-		for (var i = 0; i < files.length; i++) {
-			var file = files[i];
-			var li = document.createElement('li');
-			li.className = 'stgtk-fallback-item';
-
-			var nameEl = document.createElement('span');
-			nameEl.className = 'stgtk-fallback-filename';
-			nameEl.textContent = file.filename || file.title || file.url;
-			li.appendChild(nameEl);
-
-			var linkEl = document.createElement('a');
-			linkEl.className = 'stgtk-fallback-url';
-			linkEl.href = file.url;
-			linkEl.target = '_blank';
-			linkEl.rel = 'noopener noreferrer';
-			linkEl.textContent = file.url;
-			li.appendChild(linkEl);
-
-			els.fallbackList.appendChild(li);
-		}
-	}
-
-	function buildFormatterFallback() {
-		if (!els.formatterRoot) {
-			return;
-		}
-
-		var intro = document.createElement('p');
-		intro.className = 'stgtk-panel-intro';
-		intro.textContent = i18n.formatterIntro;
-		els.formatterRoot.appendChild(intro);
-
-		var actions = document.createElement('div');
-		actions.className = 'stgtk-panel-actions';
-
-		var pickBtn = document.createElement('button');
-		pickBtn.type = 'button';
-		pickBtn.id = 'stgtk-formatter-pick-btn';
-		pickBtn.className = 'stgtk-btn stgtk-btn-primary';
-		pickBtn.textContent = i18n.formatterPickBtn;
-		pickBtn.addEventListener('click', function () {
-			openMediaPicker(function (files) {
-				renderFallbackFiles(files);
-				if (files.length) {
-					showInlineStatus(files.length === 1 ? '1 file selected.' : files.length + ' files selected.', 'success');
-				}
-			});
-		});
-		actions.appendChild(pickBtn);
-		els.formatterRoot.appendChild(actions);
-
-		var heading = document.createElement('p');
-		heading.className = 'stgtk-fallback-heading';
-		heading.textContent = i18n.formatterSelected;
-		els.formatterRoot.appendChild(heading);
-
-		var empty = document.createElement('p');
-		empty.className = 'stgtk-fallback-empty';
-		empty.textContent = i18n.formatterEmpty;
-		els.formatterEmpty = empty;
-		els.formatterRoot.appendChild(empty);
-
-		var list = document.createElement('ul');
-		list.className = 'stgtk-fallback-list';
-		list.hidden = true;
-		els.fallbackList = list;
-		els.formatterRoot.appendChild(list);
-	}
-
 	function formatCopiedMessage(count) {
 		if (count === 1) {
 			return i18n.copiedOneUrl;
@@ -513,35 +407,39 @@
 		});
 	}
 
-	function invokeFormatterCallback(mountFn) {
-		if (!els.formatterRoot || typeof mountFn !== 'function') {
-			return;
-		}
-		if (!state.formatterMounted) {
-			while (els.formatterRoot.firstChild) {
-				els.formatterRoot.removeChild(els.formatterRoot.firstChild);
-			}
-			els.fallbackEmpty = null;
-			els.fallbackList = null;
-			state.formatterMounted = true;
-		}
-		mountFn({
-			container: els.formatterRoot,
-			openMediaPicker: openMediaPicker,
-			copyText: copyText,
-			showToast: showToast
-		});
-	}
+	function mountAccordionSnippetHelper(container) {
+		var wrapper = document.createElement('div');
+		wrapper.className = 'stgtk-accordion-helper';
 
-	function invokeFooterHelperCallback(mountFn) {
-		if (!els.footerHelpers || typeof mountFn !== 'function') {
-			return;
-		}
-		mountFn({
-			container: els.footerHelpers,
-			copyText: copyText,
-			showToast: showToast
+		var btn = document.createElement('button');
+		btn.type = 'button';
+		btn.id = 'stgtk-copy-accordion-btn';
+		btn.className = 'stgtk-btn stgtk-btn-secondary stgtk-accordion-helper-btn';
+		btn.textContent = i18n.copySnippetButton;
+		btn.addEventListener('click', function () {
+			if (
+				!window.STGTK_AccordionHelper ||
+				typeof window.STGTK_AccordionHelper.getAccordionSnippetHtml !== 'function'
+			) {
+				showInlineStatus(i18n.copyFailedToast, 'error');
+				return;
+			}
+			var snippet = window.STGTK_AccordionHelper.getAccordionSnippetHtml();
+			copyText(snippet, i18n.copySnippetToast).then(function (copied) {
+				if (!copied) {
+					showInlineStatus(i18n.copyFailedToast, 'error');
+					showToast(i18n.copyFailedToast, 'error');
+				}
+			});
 		});
+
+		var note = document.createElement('span');
+		note.className = 'stgtk-accordion-helper-note';
+		note.textContent = i18n.copySnippetNote;
+
+		wrapper.appendChild(btn);
+		wrapper.appendChild(note);
+		container.appendChild(wrapper);
 	}
 
 	function switchTab(tabSlug, moveFocus) {
@@ -842,23 +740,19 @@
 		els.footerHelpers = footerHelpers;
 		state.modalBuilt = true;
 
-		if (state.formatterCallbacks.length) {
-			var pendingFormatters = state.formatterCallbacks.slice();
-			state.formatterCallbacks = [];
-			for (var i = 0; i < pendingFormatters.length; i++) {
-				invokeFormatterCallback(pendingFormatters[i]);
-			}
-		} else {
-			buildFormatterFallback();
+		if (
+			window.STGTK_MinutesFormatterUI &&
+			typeof window.STGTK_MinutesFormatterUI.mount === 'function'
+		) {
+			window.STGTK_MinutesFormatterUI.mount({
+				container: formatterRoot,
+				openMediaPicker: openMediaPicker,
+				copyText: copyText,
+				showToast: showToast
+			});
 		}
 
-		if (state.footerHelperCallbacks.length) {
-			var pendingHelpers = state.footerHelperCallbacks.slice();
-			state.footerHelperCallbacks = [];
-			for (var j = 0; j < pendingHelpers.length; j++) {
-				invokeFooterHelperCallback(pendingHelpers[j]);
-			}
-		}
+		mountAccordionSnippetHelper(footerHelpers);
 	}
 
 	function openModal(tabSlug) {
@@ -903,37 +797,13 @@
 		}
 	}
 
-	function registerFormatter(mountFn) {
-		if (typeof mountFn !== 'function') {
-			return;
-		}
-		if (state.modalBuilt) {
-			invokeFormatterCallback(mountFn);
-		} else {
-			state.formatterCallbacks.push(mountFn);
-		}
-	}
-
-	function registerFooterHelper(mountFn) {
-		if (typeof mountFn !== 'function') {
-			return;
-		}
-		if (state.modalBuilt) {
-			invokeFooterHelperCallback(mountFn);
-		} else {
-			state.footerHelperCallbacks.push(mountFn);
-		}
-	}
-
 	/* Public API */
 	window.STGTK_MinutesModal = {
 		openModal: openModal,
 		closeModal: closeModal,
 		openMediaPicker: openMediaPicker,
 		copyText: copyText,
-		showToast: showToast,
-		registerFormatter: registerFormatter,
-		registerFooterHelper: registerFooterHelper
+		showToast: showToast
 	};
 
 	/* Elementor V2 top-bar action registration + fallback button */

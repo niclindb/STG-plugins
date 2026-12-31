@@ -47,13 +47,6 @@ class Admin_Page {
 	public const NONCE_FIELD = 'stgtk_modules_nonce';
 
 	/**
-	 * Optional singleton reference for module access.
-	 *
-	 * @var Admin_Page|null
-	 */
-	private static $instance = null;
-
-	/**
 	 * Module manager instance.
 	 *
 	 * @var Module_Manager
@@ -61,9 +54,16 @@ class Admin_Page {
 	private $module_manager;
 
 	/**
+	 * Hook suffix returned by add_menu_page().
+	 *
+	 * @var string
+	 */
+	private $hook_suffix = '';
+
+	/**
 	 * Registered tabs keyed by slug.
 	 *
-	 * @var array<string, array{slug: string, label: string, callback: callable, priority: int}>
+	 * @var array<string, array{slug: string, label: string, callback: callable, priority: int, enqueue_callback: callable|null}>
 	 */
 	private $tabs = array();
 
@@ -90,25 +90,6 @@ class Admin_Page {
 	}
 
 	/**
-	 * Store the active Admin_Page instance.
-	 *
-	 * @param Admin_Page $instance Admin page instance.
-	 * @return void
-	 */
-	public static function set_instance( Admin_Page $instance ): void {
-		self::$instance = $instance;
-	}
-
-	/**
-	 * Retrieve the active Admin_Page instance, if set.
-	 *
-	 * @return Admin_Page|null
-	 */
-	public static function get_instance(): ?self {
-		return self::$instance;
-	}
-
-	/**
 	 * Attach WordPress admin hooks.
 	 *
 	 * @return void
@@ -116,6 +97,7 @@ class Admin_Page {
 	public function register_hooks(): void {
 		\add_action( 'admin_menu', array( $this, 'add_menu_page' ) );
 		\add_action( 'admin_init', array( $this, 'handle_modules_save' ) );
+		\add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_active_tab_assets' ) );
 	}
 
 	/**
@@ -123,26 +105,34 @@ class Admin_Page {
 	 *
 	 * Lower priority numbers appear first and become the default tab.
 	 *
-	 * @param string   $slug            Unique tab slug.
-	 * @param string   $label           Human-readable tab label.
-	 * @param callable $render_callback Callback outputting the tab content.
-	 * @param int      $priority        Sort order priority (default 20).
+	 * @param string        $slug             Unique tab slug.
+	 * @param string        $label            Human-readable tab label.
+	 * @param callable      $render_callback  Callback outputting the tab content.
+	 * @param int           $priority         Sort order priority (default 20).
+	 * @param callable|null $enqueue_callback Optional callback enqueuing assets strictly when this tab is active.
 	 * @return void
 	 */
-	public function register_tab( string $slug, string $label, callable $render_callback, int $priority = 20 ): void {
+	public function register_tab(
+		string $slug,
+		string $label,
+		callable $render_callback,
+		int $priority = 20,
+		?callable $enqueue_callback = null
+	): void {
 		$clean_slug                = $this->sanitize_tab_slug( $slug );
 		$this->tabs[ $clean_slug ] = array(
-			'slug'     => $clean_slug,
-			'label'    => $label,
-			'callback' => $render_callback,
-			'priority' => $priority,
+			'slug'             => $clean_slug,
+			'label'            => $label,
+			'callback'         => $render_callback,
+			'priority'         => $priority,
+			'enqueue_callback' => $enqueue_callback,
 		);
 	}
 
 	/**
 	 * Return all registered tabs ordered by priority ascending, then slug ascending.
 	 *
-	 * @return array<int, array{slug: string, label: string, callback: callable, priority: int}>
+	 * @return array<int, array{slug: string, label: string, callback: callable, priority: int, enqueue_callback: callable|null}>
 	 */
 	public function get_registered_tabs(): array {
 		$this->collect_tabs();
@@ -176,12 +166,73 @@ class Admin_Page {
 	}
 
 	/**
+	 * Resolve the active tab slug from an explicit value or $_GET['tab'].
+	 *
+	 * Falls back to the lowest-priority registered tab, or 'modules' when none exist.
+	 *
+	 * @param string|null $requested_tab Optional requested tab slug (defaults to $_GET['tab']).
+	 * @return string
+	 */
+	public function resolve_active_tab( ?string $requested_tab = null ): string {
+		$tabs         = $this->get_registered_tabs();
+		$tabs_by_slug = array();
+		foreach ( $tabs as $tab ) {
+			$tabs_by_slug[ $tab['slug'] ] = $tab;
+		}
+
+		$default_slug = ! empty( $tabs ) ? $tabs[0]['slug'] : self::MODULES_TAB_SLUG;
+
+		if ( null === $requested_tab ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			if ( isset( $_GET['tab'] ) && \is_scalar( $_GET['tab'] ) ) {
+				// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$raw_tab       = \function_exists( 'wp_unslash' ) ? \wp_unslash( $_GET['tab'] ) : $_GET['tab'];
+				$requested_tab = (string) $raw_tab;
+			} else {
+				return $default_slug;
+			}
+		}
+
+		$clean_requested = $this->sanitize_tab_slug( $requested_tab );
+		if ( '' !== $clean_requested && isset( $tabs_by_slug[ $clean_requested ] ) ) {
+			return $clean_requested;
+		}
+
+		return $default_slug;
+	}
+
+	/**
+	 * Invoke only the active tab's asset enqueue callback on the STG Toolkit admin screen.
+	 *
+	 * @param string      $hook_suffix   Current WP Admin screen hook suffix.
+	 * @param string|null $requested_tab Optional requested tab slug (defaults to $_GET['tab']).
+	 * @return bool True if an enqueue callback was invoked, false otherwise.
+	 */
+	public function enqueue_active_tab_assets( string $hook_suffix, ?string $requested_tab = null ): bool {
+		if ( '' === $hook_suffix || $hook_suffix !== $this->hook_suffix ) {
+			return false;
+		}
+
+		$active_slug = $this->resolve_active_tab( $requested_tab );
+		$callback    = isset( $this->tabs[ $active_slug ]['enqueue_callback'] )
+			? $this->tabs[ $active_slug ]['enqueue_callback']
+			: null;
+
+		if ( null === $callback ) {
+			return false;
+		}
+
+		\call_user_func( $callback, $hook_suffix );
+		return true;
+	}
+
+	/**
 	 * Register the single top-level STG Toolkit WP Admin menu.
 	 *
 	 * @return void
 	 */
 	public function add_menu_page(): void {
-		\add_menu_page(
+		$hook = \add_menu_page(
 			\__( 'STG Toolkit', 'stg-toolkit' ),
 			\__( 'STG Toolkit', 'stg-toolkit' ),
 			'manage_options',
@@ -189,6 +240,35 @@ class Admin_Page {
 			array( $this, 'render_page' ),
 			'dashicons-admin-tools'
 		);
+
+		$this->hook_suffix = \is_string( $hook ) ? $hook : '';
+	}
+
+	/**
+	 * Sanitize submitted module checkbox data and persist updated enabled states.
+	 *
+	 * @param array<string, mixed> $post_data Submitted stgtk_modules checkbox map keyed by module slug.
+	 * @return array<string, bool> Updated enabled state map for registered modules.
+	 */
+	public function process_modules_submission( array $post_data ): array {
+		$sanitized = array();
+		foreach ( $post_data as $raw_slug => $raw_value ) {
+			$clean_slug = $this->sanitize_tab_slug( (string) $raw_slug );
+			if ( '' !== $clean_slug ) {
+				$sanitized[ $clean_slug ] = $raw_value;
+			}
+		}
+
+		$states = array();
+		foreach ( \array_keys( $this->module_manager->get_modules() ) as $slug ) {
+			$states[ $slug ] = isset( $sanitized[ $slug ] )
+				&& \is_scalar( $sanitized[ $slug ] )
+				&& '1' === (string) $sanitized[ $slug ];
+		}
+
+		$this->module_manager->set_states( $states );
+
+		return $states;
 	}
 
 	/**
@@ -216,12 +296,7 @@ class Admin_Page {
 			? \wp_unslash( $_POST['stgtk_modules'] )
 			: array();
 
-		$states = array();
-		foreach ( \array_keys( $this->module_manager->get_modules() ) as $slug ) {
-			$states[ $slug ] = isset( $raw_submitted[ $slug ] ) && '1' === (string) $raw_submitted[ $slug ];
-		}
-
-		$this->module_manager->set_states( $states );
+		$this->process_modules_submission( $raw_submitted );
 
 		$redirect_url = \add_query_arg(
 			array(
@@ -246,16 +321,14 @@ class Admin_Page {
 			return;
 		}
 
-		$tabs          = $this->get_registered_tabs();
-		$tabs_by_slug  = array();
+		$tabs         = $this->get_registered_tabs();
+		$tabs_by_slug = array();
 		foreach ( $tabs as $tab ) {
 			$tabs_by_slug[ $tab['slug'] ] = $tab;
 		}
 
-		$default_slug = $this->get_default_tab_slug();
-		$requested    = isset( $_GET['tab'] ) ? $this->sanitize_tab_slug( (string) \wp_unslash( $_GET['tab'] ) ) : $default_slug; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$active_slug  = isset( $tabs_by_slug[ $requested ] ) ? $requested : $default_slug;
-		$active_tab   = $tabs_by_slug[ $active_slug ];
+		$active_slug = $this->resolve_active_tab();
+		$active_tab  = $tabs_by_slug[ $active_slug ];
 
 		echo '<div class="wrap">';
 		echo '<h1>' . \esc_html__( 'STG Toolkit', 'stg-toolkit' ) . '</h1>';
