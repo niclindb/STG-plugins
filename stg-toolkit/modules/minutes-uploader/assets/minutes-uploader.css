@@ -1,0 +1,507 @@
+/*
+ * STG Toolkit — Minutes Uploader Editor Modal Styles
+ * Strictly scoped under .stgtk- to avoid collisions with Elementor or legacy plugins.
+ */
+
+.stgtk-modal-backdrop,
+.stgtk-fallback-btn,
+.stgtk-toast {
+	--stgtk-surface: #ffffff;
+	--stgtk-surface-subtle: #f5f6f8;
+	--stgtk-surface-hover: #eceff3;
+	--stgtk-border: #d5d8dc;
+	--stgtk-text: #1f2428;
+	--stgtk-text-muted: #555e67;
+	--stgtk-accent: #524cff;
+	--stgtk-accent-hover: #3f39d6;
+	--stgtk-accent-contrast: #ffffff;
+	--stgtk-success-bg: #e7f6ec;
+	--stgtk-success-border: #86c99b;
+	--stgtk-success-text: #1b5e32;
+	--stgtk-error-bg: #fdecec;
+	--stgtk-error-border: #e59898;
+	--stgtk-error-text: #7d1d1d;
+	--stgtk-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+	--stgtk-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+	.stgtk-modal-backdrop,
+	.stgtk-fallback-btn,
+	.stgtk-toast {
+		--stgtk-surface: #1f2124;
+		--stgtk-surface-subtle: #2a2d31;
+		--stgtk-surface-hover: #34383d;
+		--stgtk-border: #404349;
+		--stgtk-text: #e6e8ea;
+		--stgtk-text-muted: #a4a9b0;
+		--stgtk-accent: #6c66ff;
+		--stgtk-accent-hover: #837eff;
+		--stgtk-accent-contrast: #ffffff;
+		--stgtk-success-bg: #163022;
+		--stgtk-success-border: #2f6e49;
+		--stgtk-success-text: #9ee2b7;
+		--stgtk-error-bg: #361c1d;
+		--stgtk-error-border: #7a3739;
+		--stgtk-error-text: #f5b4b4;
+		--stgtk-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+	}
+}
+
+.elementor-editor-dark .stgtk-modal-backdrop,
+.elementor-editor-dark .stgtk-fallback-btn,
+.elementor-editor-dark .stgtk-toast,
+.e-theme-dark .stgtk-modal-backdrop,
+.e-theme-dark .stgtk-fallback-btn,
+.e-theme-dark .stgtk-toast {
+	--stgtk-surface: #1f2124;
+	--stgtk-surface-subtle: #2a2d31;
+	--stgtk-surface-hover: #34383d;
+	--stgtk-border: #404349;
+	--stgtk-text: #e6e8ea;
+	--stgtk-text-muted: #a4a9b0;
+	--stgtk-accent: #6c66ff;
+	--stgtk-accent-hover: #837eff;
+	--stgtk-accent-contrast: #ffffff;
+	--stgtk-success-bg: #163022;
+	--stgtk-success-border: #2f6e49;
+	--stgtk-success-text: #9ee2b7;
+	--stgtk-error-bg: #361c1d;
+	--stgtk-error-border: #7a3739;
+	--stgtk-error-text: #f5b4b4;
+	--stgtk-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+/* Ensure HTML hidden attribute always wins over flex/block display rules. */
+.stgtk-modal-backdrop[hidden],
+.stgtk-tab-panel[hidden],
+.stgtk-modal-status[hidden],
+.stgtk-quick-url-results[hidden],
+.stgtk-fallback-empty[hidden],
+.stgtk-fallback-list[hidden],
+.stgtk-toast[hidden] {
+	display: none !important;
+}
+
+/* Top-bar icon sizing inside Elementor V2 editorAppBar */
+.stgtk-appbar-icon {
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.stgtk-fallback-icon {
+	display: block;
+}
+
+/* Fixed bottom-left circular fallback button */
+.stgtk-fallback-btn {
+	position: fixed;
+	left: 16px;
+	bottom: 16px;
+	z-index: 99999;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 50%;
+	background: var(--stgtk-surface);
+	color: var(--stgtk-text);
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.stgtk-fallback-btn:hover {
+	background: var(--stgtk-surface-hover);
+	transform: translateY(-1px);
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.stgtk-fallback-btn:focus-visible {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 2px;
+}
+
+/* Modal overlay sits above Elementor chrome (1k-10k) and below wp.media (160000). */
+.stgtk-modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 100000;
+	background: rgba(15, 20, 25, 0.58);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px 16px;
+	box-sizing: border-box;
+	font-family: var(--stgtk-font);
+	color: var(--stgtk-text);
+}
+
+.stgtk-modal-backdrop *,
+.stgtk-modal-backdrop *::before,
+.stgtk-modal-backdrop *::after {
+	box-sizing: border-box;
+}
+
+.stgtk-modal {
+	width: 100%;
+	max-width: 860px;
+	max-height: calc(100vh - 48px);
+	background: var(--stgtk-surface);
+	color: var(--stgtk-text);
+	border: 1px solid var(--stgtk-border);
+	border-radius: 10px;
+	box-shadow: var(--stgtk-shadow);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.stgtk-modal:focus {
+	outline: none;
+}
+
+/* Header */
+.stgtk-modal-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 16px 20px;
+	border-bottom: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface);
+}
+
+.stgtk-modal-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--stgtk-text);
+}
+
+.stgtk-modal-close {
+	appearance: none;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--stgtk-text-muted);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 20px;
+	line-height: 1;
+	cursor: pointer;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.stgtk-modal-close:hover {
+	background: var(--stgtk-surface-hover);
+	color: var(--stgtk-text);
+}
+
+.stgtk-modal-close:focus-visible {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 2px;
+}
+
+/* Mode tabs */
+.stgtk-tabs {
+	display: flex;
+	align-items: stretch;
+	gap: 4px;
+	padding: 0 20px;
+	border-bottom: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface-subtle);
+}
+
+.stgtk-tab {
+	appearance: none;
+	position: relative;
+	margin: 0;
+	padding: 12px 14px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--stgtk-text-muted);
+	font-family: var(--stgtk-font);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.2;
+	cursor: pointer;
+	transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.stgtk-tab:hover {
+	color: var(--stgtk-text);
+}
+
+.stgtk-tab[aria-selected="true"] {
+	color: var(--stgtk-accent);
+	border-bottom-color: var(--stgtk-accent);
+	font-weight: 600;
+}
+
+.stgtk-tab:focus-visible {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: -2px;
+}
+
+/* Body */
+.stgtk-modal-body {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: 20px;
+	min-height: 220px;
+}
+
+.stgtk-modal-status {
+	margin: 0 0 16px;
+	padding: 10px 12px;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 6px;
+	background: var(--stgtk-surface-subtle);
+	color: var(--stgtk-text);
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+.stgtk-modal-status.stgtk-is-success {
+	background: var(--stgtk-success-bg);
+	border-color: var(--stgtk-success-border);
+	color: var(--stgtk-success-text);
+}
+
+.stgtk-modal-status.stgtk-is-error {
+	background: var(--stgtk-error-bg);
+	border-color: var(--stgtk-error-border);
+	color: var(--stgtk-error-text);
+}
+
+.stgtk-tab-panel {
+	display: block;
+}
+
+.stgtk-panel-intro {
+	margin: 0 0 14px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--stgtk-text-muted);
+}
+
+.stgtk-panel-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 16px;
+}
+
+/* Buttons */
+.stgtk-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 8px 14px;
+	border-radius: 6px;
+	border: 1px solid var(--stgtk-border);
+	font-family: var(--stgtk-font);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.2;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.stgtk-btn:focus-visible {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 2px;
+}
+
+.stgtk-btn-primary {
+	background: var(--stgtk-accent);
+	border-color: var(--stgtk-accent);
+	color: var(--stgtk-accent-contrast);
+}
+
+.stgtk-btn-primary:hover {
+	background: var(--stgtk-accent-hover);
+	border-color: var(--stgtk-accent-hover);
+}
+
+.stgtk-btn-secondary {
+	background: var(--stgtk-surface);
+	border-color: var(--stgtk-border);
+	color: var(--stgtk-text);
+}
+
+.stgtk-btn-secondary:hover {
+	background: var(--stgtk-surface-hover);
+}
+
+/* Standalone Formatter placeholder list */
+.stgtk-fallback-empty {
+	margin: 0;
+	font-size: 13px;
+	color: var(--stgtk-text-muted);
+}
+
+.stgtk-fallback-heading {
+	margin: 0 0 8px;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--stgtk-text-muted);
+}
+
+.stgtk-fallback-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 6px;
+	background: var(--stgtk-surface-subtle);
+	overflow: hidden;
+}
+
+.stgtk-fallback-item {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 10px 12px;
+	border-top: 1px solid var(--stgtk-border);
+	font-size: 13px;
+}
+
+.stgtk-fallback-item:first-child {
+	border-top: 0;
+}
+
+.stgtk-fallback-filename {
+	font-weight: 600;
+	color: var(--stgtk-text);
+	word-break: break-word;
+}
+
+.stgtk-fallback-url {
+	font-size: 12px;
+	color: var(--stgtk-accent);
+	text-decoration: none;
+	word-break: break-all;
+}
+
+.stgtk-fallback-url:hover {
+	text-decoration: underline;
+}
+
+/* Quick Media URL tab */
+.stgtk-quick-url-results {
+	margin-top: 4px;
+}
+
+.stgtk-quick-url-label {
+	display: block;
+	margin: 0 0 6px;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--stgtk-text-muted);
+}
+
+.stgtk-quick-url-output {
+	width: 100%;
+	min-height: 110px;
+	padding: 10px 12px;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 6px;
+	background: var(--stgtk-surface-subtle);
+	color: var(--stgtk-text);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+	font-size: 12px;
+	line-height: 1.5;
+	resize: vertical;
+}
+
+.stgtk-quick-url-output:focus {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 1px;
+}
+
+.stgtk-quick-url-recopy-row {
+	margin-top: 10px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+/* Footer */
+.stgtk-modal-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 12px 20px;
+	border-top: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface-subtle);
+}
+
+.stgtk-modal-footer-helpers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-height: 20px;
+}
+
+/* Fallback toast when Elementor notifications API is unavailable */
+.stgtk-toast {
+	position: fixed;
+	right: 20px;
+	bottom: 20px;
+	z-index: 100001;
+	max-width: 360px;
+	padding: 10px 14px;
+	border-radius: 6px;
+	border: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface);
+	color: var(--stgtk-text);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+	font-family: var(--stgtk-font);
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+	.stgtk-modal-backdrop {
+		padding: 12px 8px;
+	}
+
+	.stgtk-modal {
+		max-height: calc(100vh - 24px);
+		border-radius: 8px;
+	}
+
+	.stgtk-modal-header,
+	.stgtk-modal-body,
+	.stgtk-modal-footer {
+		padding-left: 14px;
+		padding-right: 14px;
+	}
+
+	.stgtk-tabs {
+		padding-left: 14px;
+		padding-right: 14px;
+	}
+}
