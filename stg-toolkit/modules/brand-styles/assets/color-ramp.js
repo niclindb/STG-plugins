@@ -435,6 +435,61 @@
 		};
 	}
 
+	/**
+	 * Filter grouped font lists by a case-insensitive search query.
+	 * Prefix matches are placed ahead of mid-string matches while preserving
+	 * original order within each bucket. Empty groups are omitted.
+	 *
+	 * @param Array<{label: string, fonts: string[]}> $fontGroups Grouped font arrays.
+	 * @param string                                  $query      Raw search string.
+	 * @returns Array<{label: string, fonts: string[]}>
+	 */
+	function filterFontGroups(fontGroups, query) {
+		if (!Array.isArray(fontGroups) || fontGroups.length === 0) {
+			return [];
+		}
+
+		const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+		const filtered = [];
+
+		for (let i = 0; i < fontGroups.length; i++) {
+			const group = fontGroups[i];
+			if (!group || !Array.isArray(group.fonts) || group.fonts.length === 0) {
+				continue;
+			}
+
+			const prefixMatches = [];
+			const containsMatches = [];
+
+			for (let j = 0; j < group.fonts.length; j++) {
+				const font = typeof group.fonts[j] === 'string' ? group.fonts[j].trim() : '';
+				if (!font) {
+					continue;
+				}
+				if (needle === '') {
+					prefixMatches.push(font);
+					continue;
+				}
+				const idx = font.toLowerCase().indexOf(needle);
+				if (idx === 0) {
+					prefixMatches.push(font);
+				} else if (idx > 0) {
+					containsMatches.push(font);
+				}
+			}
+
+			const matches = prefixMatches.concat(containsMatches);
+			if (matches.length > 0) {
+				filtered.push({
+					label: typeof group.label === 'string' ? group.label : '',
+					fonts: matches,
+				});
+			}
+		}
+
+		return filtered;
+	}
+
 	return {
 		STEPS: STEPS.slice(),
 		normalizeHex: normalizeHex,
@@ -443,5 +498,6 @@
 		getContrastTone: getContrastTone,
 		createRampSession: createRampSession,
 		deriveFontRowPreview: deriveFontRowPreview,
+		filterFontGroups: filterFontGroups,
 	};
 }));

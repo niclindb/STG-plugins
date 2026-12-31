@@ -1,6 +1,6 @@
 /**
  * Pure date/type parser, Agenda pairer, accessible HTML formatter, and stateful
- * Minutes Session for STG Toolkit Minutes Uploader.
+ * Minutes Session for STG Toolkit Media Uploader.
  *
  * Works both in the browser (window.STGTK_MinutesFormatter) and in Node.js (module.exports).
  */
@@ -70,7 +70,16 @@
 	);
 	var US_NUMERIC_4Y_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2((?:19|20)\d{2})(?=$|[^\d])/g;
 	var US_NUMERIC_2Y_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2(\d{2})(?=$|[^\d])/g;
+	var DOC_TYPES = ['Agenda', 'Packet', 'Minutes', 'Other'];
+	var DOC_TYPE_ORDER = {
+		Agenda: 0,
+		Packet: 1,
+		Minutes: 2,
+		Other: 3
+	};
+
 	var AGENDA_TOKEN_RE = /(?:^|[^a-zA-Z])agenda(?:[^a-zA-Z]|$)/i;
+	var PACKET_TOKEN_RE = /(?:^|[^a-zA-Z])packet(?:[^a-zA-Z]|$)/i;
 
 	/**
 	 * Escape HTML special characters for safe interpolation into text and attributes.
@@ -193,15 +202,51 @@
 	}
 
 	/**
-	 * Detect document type from filename: 'Agenda' if filename contains
-	 * case-insensitive token 'agenda', otherwise defaults to 'Minutes'.
+	 * Normalize a document type to one of 'Agenda', 'Packet', 'Minutes', or 'Other'.
+	 *
+	 * @param {string} docType Raw document type.
+	 * @returns {'Agenda'|'Packet'|'Minutes'|'Other'}
+	 */
+	function normalizeDocType(docType) {
+		if (docType === 'Agenda' || docType === 'Packet' || docType === 'Minutes' || docType === 'Other') {
+			return docType;
+		}
+		return 'Minutes';
+	}
+
+	/**
+	 * Return the accessible link text for an attachment item.
+	 * Uses trimmed customLabel for 'Other' (falling back to 'Document' when blank).
+	 *
+	 * @param {object} item Attachment record.
+	 * @returns {string}
+	 */
+	function getLinkLabel(item) {
+		var type = normalizeDocType(item && item.type);
+		if (type === 'Other') {
+			var custom = item && typeof item.customLabel === 'string' ? item.customLabel.trim() : '';
+			return custom || 'Document';
+		}
+		return type;
+	}
+
+	/**
+	 * Detect document type from filename: 'Packet' if filename contains
+	 * case-insensitive token 'packet', 'Agenda' if it contains 'agenda',
+	 * otherwise defaults to 'Minutes'.
 	 *
 	 * @param {string} filename Attachment filename.
-	 * @returns {'Agenda'|'Minutes'}
+	 * @returns {'Packet'|'Agenda'|'Minutes'}
 	 */
 	function detectDocType(filename) {
 		var stem = stripExtension(filename || '');
-		return AGENDA_TOKEN_RE.test(stem) ? 'Agenda' : 'Minutes';
+		if (PACKET_TOKEN_RE.test(stem)) {
+			return 'Packet';
+		}
+		if (AGENDA_TOKEN_RE.test(stem)) {
+			return 'Agenda';
+		}
+		return 'Minutes';
 	}
 
 	/**
@@ -296,6 +341,7 @@
 			month: parsed ? parsed.month : null,
 			day: parsed ? parsed.day : null,
 			type: detectDocType(filename),
+			customLabel: '',
 			label: '',
 			needsDate: !parsed
 		};
@@ -340,11 +386,17 @@
 	 * @returns {string}
 	 */
 	function getEntrySortFilename(entry) {
+		if (entry.agenda && entry.agenda.filename) {
+			return String(entry.agenda.filename).toLowerCase();
+		}
+		if (entry.packet && entry.packet.filename) {
+			return String(entry.packet.filename).toLowerCase();
+		}
 		if (entry.minutes && entry.minutes.filename) {
 			return String(entry.minutes.filename).toLowerCase();
 		}
-		if (entry.agenda && entry.agenda.filename) {
-			return String(entry.agenda.filename).toLowerCase();
+		if (entry.others && entry.others.length > 0 && entry.others[0] && entry.others[0].filename) {
+			return String(entry.others[0].filename).toLowerCase();
 		}
 		return '';
 	}
@@ -437,10 +489,15 @@
 		if (labelA !== labelB) {
 			return labelA < labelB ? -1 : 1;
 		}
-		var typeA = a.type === 'Agenda' ? 1 : 0;
-		var typeB = b.type === 'Agenda' ? 1 : 0;
+		var typeA = DOC_TYPE_ORDER[normalizeDocType(a.type)];
+		var typeB = DOC_TYPE_ORDER[normalizeDocType(b.type)];
 		if (typeA !== typeB) {
 			return typeA - typeB;
+		}
+		var linkA = getLinkLabel(a).toLowerCase();
+		var linkB = getLinkLabel(b).toLowerCase();
+		if (linkA !== linkB) {
+			return linkA < linkB ? -1 : 1;
 		}
 		var fileA = String(a.filename || '').toLowerCase();
 		var fileB = String(b.filename || '').toLowerCase();
@@ -501,7 +558,10 @@
 		var hasOwn = Object.prototype.hasOwnProperty;
 
 		if (hasOwn.call(changes, 'type')) {
-			next.type = changes.type === 'Agenda' ? 'Agenda' : 'Minutes';
+			next.type = normalizeDocType(changes.type);
+		}
+		if (hasOwn.call(changes, 'customLabel')) {
+			next.customLabel = typeof changes.customLabel === 'string' ? changes.customLabel.trim() : '';
 		}
 		if (hasOwn.call(changes, 'label')) {
 			next.label = typeof changes.label === 'string' ? changes.label.trim() : '';
@@ -543,13 +603,14 @@
 	}
 
 	/**
-	 * Pair one Minutes + one Agenda sharing the same (year, month, day, normalizedLabel)
-	 * without dropping duplicate files on the same date, then sort chronologically ascending.
+	 * Pair Agenda + Packet + Minutes (+ sorted Other items) sharing the same
+	 * (year, month, day, normalizedLabel) without dropping duplicate files on
+	 * the same date, then sort chronologically ascending.
 	 *
 	 * Items with needsDate === true or invalid calendar dates are ignored.
 	 *
 	 * @param {Array<object>} items Parsed attachment items.
-	 * @returns {Array<{year: number, month: number, day: number, label: string, minutes: object|null, agenda: object|null}>}
+	 * @returns {Array<{year: number, month: number, day: number, label: string, agenda: object|null, packet: object|null, minutes: object|null, others: Array<object>}>}
 	 */
 	function pairAndSortEntries(items) {
 		if (!Array.isArray(items) || items.length === 0) {
@@ -575,16 +636,23 @@
 					month: item.month,
 					day: item.day,
 					label: trimmedLabel,
+					agendaList: [],
+					packetList: [],
 					minutesList: [],
-					agendaList: []
+					otherList: []
 				};
 				bucketOrder.push(key);
 			} else if (!buckets[key].label && trimmedLabel) {
 				buckets[key].label = trimmedLabel;
 			}
 
-			if (item.type === 'Agenda') {
+			var docType = normalizeDocType(item.type);
+			if (docType === 'Agenda') {
 				buckets[key].agendaList.push(item);
+			} else if (docType === 'Packet') {
+				buckets[key].packetList.push(item);
+			} else if (docType === 'Other') {
+				buckets[key].otherList.push(item);
 			} else {
 				buckets[key].minutesList.push(item);
 			}
@@ -593,15 +661,36 @@
 		var entries = [];
 		for (var j = 0; j < bucketOrder.length; j++) {
 			var bucket = buckets[bucketOrder[j]];
-			var pairCount = Math.max(bucket.minutesList.length, bucket.agendaList.length);
+			bucket.otherList.sort(function (a, b) {
+				var labelA = getLinkLabel(a).toLowerCase();
+				var labelB = getLinkLabel(b).toLowerCase();
+				if (labelA !== labelB) {
+					return labelA < labelB ? -1 : 1;
+				}
+				var fileA = String(a.filename || '').toLowerCase();
+				var fileB = String(b.filename || '').toLowerCase();
+				if (fileA !== fileB) {
+					return fileA < fileB ? -1 : 1;
+				}
+				return 0;
+			});
+
+			var standardCount = Math.max(
+				bucket.agendaList.length,
+				bucket.packetList.length,
+				bucket.minutesList.length
+			);
+			var pairCount = Math.max(standardCount, bucket.otherList.length > 0 ? 1 : 0);
 			for (var k = 0; k < pairCount; k++) {
 				entries.push({
 					year: bucket.year,
 					month: bucket.month,
 					day: bucket.day,
 					label: bucket.label,
+					agenda: bucket.agendaList[k] || null,
+					packet: bucket.packetList[k] || null,
 					minutes: bucket.minutesList[k] || null,
-					agenda: bucket.agendaList[k] || null
+					others: k === 0 ? bucket.otherList.slice() : []
 				});
 			}
 		}
@@ -633,30 +722,33 @@
 	}
 
 	/**
-	 * Render a single accessible Minutes or Agenda anchor tag.
+	 * Render a single accessible document anchor tag.
 	 * Uses format 'Special Meeting Minutes, January 14, 2026' when labeled,
 	 * or 'Minutes, January 14, 2026' without a meeting label.
 	 *
-	 * @param {'Minutes'|'Agenda'} docType Document type.
+	 * @param {string} docLabel Display label (e.g. 'Agenda', 'Packet', 'Minutes', or custom label).
 	 * @param {object} file Attachment item with url.
 	 * @param {object} entry Entry with year, month, day, label.
 	 * @returns {string}
 	 */
-	function renderLinkHtml(docType, file, entry) {
+	function renderLinkHtml(docLabel, file, entry) {
 		var href = escapeHtml(file && file.url ? file.url : '');
+		var cleanDocLabel = typeof docLabel === 'string' && docLabel.trim() !== '' ? docLabel.trim() : 'Document';
+		var escapedDocLabel = escapeHtml(cleanDocLabel);
 		var labelTrimmed = typeof entry.label === 'string' ? entry.label.trim() : '';
 		var prefix = labelTrimmed ? labelTrimmed + ' ' : '';
-		var ariaLabel = escapeHtml(prefix + docType + ', ' + formatFullDate(entry.year, entry.month, entry.day));
+		var ariaLabel = escapeHtml(prefix + cleanDocLabel + ', ' + formatFullDate(entry.year, entry.month, entry.day));
 		return (
 			'<a href="' + href + '" target="_blank" rel="noopener" aria-label="' + ariaLabel + '">' +
-			'<span style="text-decoration: underline;">' + docType + '</span></a>'
+			'<span style="text-decoration: underline;">' + escapedDocLabel + '</span></a>'
 		);
 	}
 
 	/**
-	 * Render a single Minutes Entry using STG's exact accessible <div> HTML contract.
+	 * Render a single Minutes Entry using STG's exact accessible <div> HTML contract
+	 * in Agenda | Packet | Minutes | <Other> order.
 	 *
-	 * @param {{year: number, month: number, day: number, label?: string, minutes?: object|null, agenda?: object|null}} entry Entry object.
+	 * @param {{year: number, month: number, day: number, label?: string, agenda?: object|null, packet?: object|null, minutes?: object|null, others?: Array<object>}} entry Entry object.
 	 * @returns {string}
 	 */
 	function renderEntryHtml(entry) {
@@ -665,11 +757,22 @@
 		}
 
 		var links = [];
+		if (entry.agenda) {
+			links.push(renderLinkHtml('Agenda', entry.agenda, entry));
+		}
+		if (entry.packet) {
+			links.push(renderLinkHtml('Packet', entry.packet, entry));
+		}
 		if (entry.minutes) {
 			links.push(renderLinkHtml('Minutes', entry.minutes, entry));
 		}
-		if (entry.agenda) {
-			links.push(renderLinkHtml('Agenda', entry.agenda, entry));
+		if (Array.isArray(entry.others)) {
+			for (var i = 0; i < entry.others.length; i++) {
+				var otherItem = entry.others[i];
+				if (otherItem) {
+					links.push(renderLinkHtml(getLinkLabel(otherItem), otherItem, entry));
+				}
+			}
 		}
 		if (links.length === 0) {
 			return '';
@@ -811,6 +914,12 @@
 			});
 		}
 
+		function setCustomLabel(itemKey, customLabel) {
+			return updateItem(itemKey, function (item) {
+				return updateItemMetadata(item, { customLabel: customLabel });
+			});
+		}
+
 		function setLabel(itemKey, label) {
 			return updateItem(itemKey, function (item) {
 				return updateItemMetadata(item, { label: label });
@@ -937,6 +1046,7 @@
 			addAttachments: addAttachments,
 			setDate: setDate,
 			setType: setType,
+			setCustomLabel: setCustomLabel,
 			setLabel: setLabel,
 			removeItem: removeItem,
 			clear: clear,
@@ -946,10 +1056,12 @@
 
 	return {
 		MONTH_NAMES: MONTH_NAMES,
+		DOC_TYPES: DOC_TYPES,
 		escapeHtml: escapeHtml,
 		extractBasename: extractBasename,
 		normalizeLabel: normalizeLabel,
 		isValidDate: isValidDate,
+		getLinkLabel: getLinkLabel,
 		detectDocType: detectDocType,
 		parseDateFromFilename: parseDateFromFilename,
 		parseAttachment: parseAttachment,

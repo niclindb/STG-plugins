@@ -1,5 +1,5 @@
 /*
- * STG Toolkit — Minutes Uploader Editor Modal Styles
+ * STG Toolkit — Media Uploader Editor Modal Styles
  * Strictly scoped under .stgtk- to avoid collisions with Elementor or legacy plugins.
  */
 
@@ -105,12 +105,16 @@
 
 /* Ensure HTML hidden attribute always wins over flex/block display rules. */
 .stgtk-modal-backdrop[hidden],
-.stgtk-tab-panel[hidden],
+.stgtk-main-view[hidden],
+.stgtk-snippet-view[hidden],
+.stgtk-snippet-trigger[hidden],
+.stgtk-snippet-copy-fallback[hidden],
+.stgtk-mode-panel[hidden],
 .stgtk-modal-status[hidden],
 .stgtk-quick-url-results[hidden],
 .stgtk-needs-date-section[hidden],
 .stgtk-formatter-years[hidden],
-.stgtk-formatter-all-preview[hidden],
+.stgtk-formatter-copy-fallback[hidden],
 .stgtk-formatter-toolbar-note[hidden],
 .stgtk-formatter-empty[hidden],
 .stgtk-formatter-list[hidden],
@@ -246,54 +250,12 @@
 	outline-offset: 2px;
 }
 
-/* Mode tabs */
-.stgtk-tabs {
-	display: flex;
-	align-items: stretch;
-	gap: 4px;
-	padding: 0 20px;
-	border-bottom: 1px solid var(--stgtk-border);
-	background: var(--stgtk-surface-subtle);
-}
-
-.stgtk-tab {
-	appearance: none;
-	position: relative;
-	margin: 0;
-	padding: 12px 14px;
-	border: 0;
-	border-bottom: 2px solid transparent;
-	background: transparent;
-	color: var(--stgtk-text-muted);
-	font-family: var(--stgtk-font);
-	font-size: 13px;
-	font-weight: 500;
-	line-height: 1.2;
-	cursor: pointer;
-	transition: color 0.15s ease, border-color 0.15s ease;
-}
-
-.stgtk-tab:hover {
-	color: var(--stgtk-text);
-}
-
-.stgtk-tab[aria-selected="true"] {
-	color: var(--stgtk-accent);
-	border-bottom-color: var(--stgtk-accent);
-	font-weight: 600;
-}
-
-.stgtk-tab:focus-visible {
-	outline: 2px solid var(--stgtk-accent);
-	outline-offset: -2px;
-}
-
 /* Body */
 .stgtk-modal-body {
 	flex: 1 1 auto;
 	overflow-y: auto;
 	padding: 20px;
-	min-height: 220px;
+	min-height: 180px;
 }
 
 .stgtk-modal-status {
@@ -319,8 +281,88 @@
 	color: var(--stgtk-error-text);
 }
 
-.stgtk-tab-panel {
+.stgtk-main-view,
+.stgtk-mode-panel,
+.stgtk-snippet-view {
 	display: block;
+}
+
+/* Mode bar: Uploading Minutes toggle + Accordion Snippet trigger */
+.stgtk-mode-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 0 16px;
+	padding-bottom: 14px;
+	border-bottom: 1px solid var(--stgtk-border);
+}
+
+.stgtk-toggle {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.stgtk-toggle-input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.stgtk-toggle-track {
+	position: relative;
+	flex: 0 0 auto;
+	width: 38px;
+	height: 22px;
+	border-radius: 999px;
+	border: 1px solid var(--stgtk-border);
+	background: var(--stgtk-surface-hover);
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.stgtk-toggle-track::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--stgtk-surface);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+	transition: transform 0.15s ease;
+}
+
+.stgtk-toggle-input:checked + .stgtk-toggle-track {
+	background: var(--stgtk-accent);
+	border-color: var(--stgtk-accent);
+}
+
+.stgtk-toggle-input:checked + .stgtk-toggle-track::after {
+	transform: translateX(16px);
+	background: var(--stgtk-accent-contrast);
+}
+
+.stgtk-toggle-input:focus-visible + .stgtk-toggle-track {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 2px;
+}
+
+.stgtk-toggle-label {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--stgtk-text);
 }
 
 .stgtk-panel-intro {
@@ -357,6 +399,11 @@
 	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+.stgtk-btn:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
 .stgtk-btn:focus-visible {
 	outline: 2px solid var(--stgtk-accent);
 	outline-offset: 2px;
@@ -368,7 +415,7 @@
 	color: var(--stgtk-accent-contrast);
 }
 
-.stgtk-btn-primary:hover {
+.stgtk-btn-primary:hover:not(:disabled) {
 	background: var(--stgtk-accent-hover);
 	border-color: var(--stgtk-accent-hover);
 }
@@ -379,11 +426,85 @@
 	color: var(--stgtk-text);
 }
 
-.stgtk-btn-secondary:hover {
+.stgtk-btn-secondary:hover:not(:disabled) {
 	background: var(--stgtk-surface-hover);
 }
 
-/* Quick Media URL tab */
+.stgtk-btn-link {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--stgtk-accent);
+	font-family: var(--stgtk-font);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.3;
+	text-decoration: none;
+	cursor: pointer;
+	transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.stgtk-btn-link:hover {
+	color: var(--stgtk-accent-hover);
+	text-decoration: underline;
+}
+
+.stgtk-btn-link:focus-visible {
+	outline: 2px solid var(--stgtk-accent);
+	outline-offset: 2px;
+}
+
+/* Accordion Snippet instructions view */
+.stgtk-snippet-back-btn {
+	margin: 0 0 12px -6px;
+}
+
+.stgtk-snippet-heading {
+	margin: 0 0 12px;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--stgtk-text);
+}
+
+.stgtk-snippet-steps {
+	margin: 0 0 18px;
+	padding-left: 20px;
+	font-size: 13px;
+	line-height: 1.6;
+	color: var(--stgtk-text);
+}
+
+.stgtk-snippet-steps li {
+	margin-bottom: 8px;
+}
+
+.stgtk-snippet-code {
+	padding: 2px 6px;
+	border: 1px solid var(--stgtk-border);
+	border-radius: 4px;
+	background: var(--stgtk-surface-subtle);
+	color: var(--stgtk-text);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+	font-size: 12px;
+}
+
+.stgtk-snippet-copy-fallback,
+.stgtk-formatter-copy-fallback {
+	margin: 0 0 16px;
+}
+
+.stgtk-snippet-copy-fallback .stgtk-modal-status,
+.stgtk-formatter-copy-fallback .stgtk-modal-status {
+	margin-bottom: 8px;
+}
+
+/* Quick Media URL panel */
 .stgtk-quick-url-results {
 	margin-top: 4px;
 }
@@ -424,39 +545,6 @@
 	gap: 8px;
 }
 
-/* Footer & Accordion Snippet helper */
-.stgtk-modal-footer {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	padding: 12px 20px;
-	border-top: 1px solid var(--stgtk-border);
-	background: var(--stgtk-surface-subtle);
-}
-
-.stgtk-modal-footer-helpers {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-	min-height: 20px;
-}
-
-.stgtk-accordion-helper {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-}
-
-.stgtk-accordion-helper-note {
-	font-size: 12px;
-	line-height: 1.3;
-	color: var(--stgtk-text-muted);
-}
-
 /* Fallback toast when Elementor notifications API is unavailable */
 .stgtk-toast {
 	position: fixed;
@@ -477,7 +565,7 @@
 
 /* Minutes Formatter — Needs Date review, meeting labels, and per-year cards */
 .stgtk-formatter-empty {
-	margin: 0 0 16px;
+	margin: 0;
 	font-size: 13px;
 	color: var(--stgtk-text-muted);
 }
@@ -528,7 +616,6 @@
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
-	margin-bottom: 16px;
 }
 
 .stgtk-year-card {
@@ -639,6 +726,7 @@
 
 .stgtk-formatter-date-input,
 .stgtk-formatter-label-input,
+.stgtk-formatter-custom-label-input,
 .stgtk-formatter-type-select {
 	min-height: 32px;
 	padding: 4px 8px;
@@ -658,8 +746,13 @@
 	width: 152px;
 }
 
+.stgtk-formatter-custom-label-input {
+	width: 162px;
+}
+
 .stgtk-formatter-date-input:focus-visible,
 .stgtk-formatter-label-input:focus-visible,
+.stgtk-formatter-custom-label-input:focus-visible,
 .stgtk-formatter-type-select:focus-visible {
 	outline: 2px solid var(--stgtk-accent);
 	outline-offset: 1px;
@@ -668,61 +761,6 @@
 .stgtk-formatter-remove-btn {
 	min-height: 32px;
 	padding: 4px 10px;
-}
-
-.stgtk-year-preview {
-	border-top: 1px solid var(--stgtk-border);
-	background: var(--stgtk-surface-subtle);
-}
-
-.stgtk-year-preview-summary {
-	padding: 8px 14px;
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--stgtk-text-muted);
-	cursor: pointer;
-	user-select: none;
-}
-
-.stgtk-year-preview-summary:hover {
-	color: var(--stgtk-text);
-}
-
-.stgtk-year-preview-output {
-	min-height: 82px;
-	border-left: 0;
-	border-right: 0;
-	border-bottom: 0;
-	border-radius: 0;
-}
-
-.stgtk-formatter-all-preview {
-	border: 1px solid var(--stgtk-border);
-	border-radius: 8px;
-	background: var(--stgtk-surface-subtle);
-	overflow: hidden;
-}
-
-.stgtk-formatter-all-preview-summary {
-	padding: 10px 14px;
-	font-size: 12px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	color: var(--stgtk-text-muted);
-	cursor: pointer;
-	user-select: none;
-}
-
-.stgtk-formatter-all-preview-summary:hover {
-	color: var(--stgtk-text);
-}
-
-.stgtk-formatter-all-preview .stgtk-quick-url-output {
-	border-left: 0;
-	border-right: 0;
-	border-bottom: 0;
-	border-radius: 0;
 }
 
 @media (max-width: 640px) {
@@ -736,9 +774,7 @@
 	}
 
 	.stgtk-modal-header,
-	.stgtk-modal-body,
-	.stgtk-modal-footer,
-	.stgtk-tabs {
+	.stgtk-modal-body {
 		padding-left: 14px;
 		padding-right: 14px;
 	}
@@ -748,7 +784,8 @@
 	}
 
 	.stgtk-formatter-date-input,
-	.stgtk-formatter-label-input {
+	.stgtk-formatter-label-input,
+	.stgtk-formatter-custom-label-input {
 		flex: 1 1 140px;
 		width: auto;
 	}

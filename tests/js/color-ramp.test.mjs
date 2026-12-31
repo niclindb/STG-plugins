@@ -308,3 +308,28 @@ test('deriveFontRowPreview handles Unchanged overrides (Q1), bulk fallbacks, and
 	assert.equal(headingBulk.previewText, '\u2192 Playfair Display');
 	assert.equal(headingBulk.previewFont, 'Playfair Display');
 });
+
+test('filterFontGroups filters case-insensitively, prioritizes prefix matches, and omits empty groups', () => {
+	const groups = [
+		{ label: 'Custom Fonts', fonts: ['STG Sans', 'Brand Serif'] },
+		{ label: 'Google Fonts', fonts: ['Roboto', 'Open Sans', 'Source Sans 3', 'Sansita', 'Inter'] },
+		{ label: 'System Fonts', fonts: ['Arial', 'Georgia'] },
+	];
+
+	// Empty / whitespace query preserves all groups and order.
+	assert.deepEqual(ColorRamp.filterFontGroups(groups, ''), groups);
+	assert.deepEqual(ColorRamp.filterFontGroups(groups, '   '), groups);
+
+	// Substring query places prefix matches ('Sansita') before mid-string matches ('Open Sans', 'Source Sans 3').
+	assert.deepEqual(ColorRamp.filterFontGroups(groups, 'sans'), [
+		{ label: 'Custom Fonts', fonts: ['STG Sans'] },
+		{ label: 'Google Fonts', fonts: ['Sansita', 'Open Sans', 'Source Sans 3'] },
+	]);
+
+	// Zero matches returns empty array.
+	assert.deepEqual(ColorRamp.filterFontGroups(groups, 'nonexistentfont'), []);
+
+	// Invalid / empty groups array returns empty array.
+	assert.deepEqual(ColorRamp.filterFontGroups(null, 'inter'), []);
+	assert.deepEqual(ColorRamp.filterFontGroups([], 'inter'), []);
+});

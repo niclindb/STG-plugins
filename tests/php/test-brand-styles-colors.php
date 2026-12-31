@@ -398,3 +398,136 @@ stgtk_test(
 		stgtk_assert_same( 'error', $unknown_flash['status'] );
 	}
 );
+
+stgtk_test(
+	'excludes neutral and neutrals color ramps from detection, selection, and saving',
+	function (): void {
+		$adapter = new STGTK_Fake_Kit_Adapter(
+			array(
+				'system_colors' => array(),
+				'custom_colors' => array_merge(
+					stgtk_make_ramp_tokens( 'Neutral', 'neu' ),
+					stgtk_make_ramp_tokens( 'neutrals', 'neus' ),
+					stgtk_make_ramp_tokens( 'cornflower', 'corn' )
+				),
+			)
+		);
+
+		$service = new Brand_Styles_Service( $adapter );
+		$ramps   = $service->detect_color_ramps();
+
+		stgtk_assert_same( array( 'cornflower' ), array_keys( $ramps ) );
+		stgtk_assert_same( 'cornflower', $service->get_primary_ramp_prefix( $ramps ) );
+
+		$save_neutral = $service->save_color_ramp( 'neutral', stgtk_make_new_hex_map() );
+		stgtk_assert_false( $save_neutral['ok'] );
+		stgtk_assert_same( 0, $adapter->save_snapshot_calls );
+		stgtk_assert_same( 0, $adapter->save_kit_calls );
+
+		// Only neutral ramp present -> no ramps detected at all.
+		$only_neutral = new Brand_Styles_Service(
+			new STGTK_Fake_Kit_Adapter(
+				array(
+					'system_colors' => array(),
+					'custom_colors' => stgtk_make_ramp_tokens( 'neutral', 'n' ),
+				)
+			)
+		);
+		stgtk_assert_same( array(), $only_neutral->detect_color_ramps() );
+		stgtk_assert_same( null, $only_neutral->get_primary_ramp_prefix( array() ) );
+	}
+);
+
+stgtk_test(
+	'Brand_Styles_Page omits Color Ramp selector and renders compact searchable font pickers without optgroup selects',
+	function (): void {
+		if ( ! function_exists( '__' ) ) {
+			function __( string $text, string $domain = 'default' ): string {
+				unset( $domain );
+				return $text;
+			}
+		}
+		if ( ! function_exists( 'esc_html' ) ) {
+			function esc_html( string $text ): string {
+				return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+			}
+		}
+		if ( ! function_exists( 'esc_html__' ) ) {
+			function esc_html__( string $text, string $domain = 'default' ): string {
+				unset( $domain );
+				return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+			}
+		}
+		if ( ! function_exists( 'esc_attr' ) ) {
+			function esc_attr( string $text ): string {
+				return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+			}
+		}
+		if ( ! function_exists( 'esc_attr__' ) ) {
+			function esc_attr__( string $text, string $domain = 'default' ): string {
+				unset( $domain );
+				return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+			}
+		}
+		if ( ! function_exists( 'esc_url' ) ) {
+			function esc_url( string $url ): string {
+				return htmlspecialchars( $url, ENT_QUOTES, 'UTF-8' );
+			}
+		}
+		if ( ! function_exists( 'admin_url' ) ) {
+			function admin_url( string $path = '' ): string {
+				return 'https://example.org/wp-admin/' . ltrim( $path, '/' );
+			}
+		}
+		if ( ! function_exists( 'wp_nonce_field' ) ) {
+			function wp_nonce_field( string $action, string $name = '_wpnonce' ): string {
+				unset( $action );
+				echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="nonce" />';
+				return '';
+			}
+		}
+		if ( ! function_exists( 'selected' ) ) {
+			function selected( $selected, $current = true, bool $display = true ): string {
+				$result = ( (string) $selected === (string) $current ) ? ' selected="selected"' : '';
+				if ( $display ) {
+					echo $result;
+				}
+				return $result;
+			}
+		}
+
+		$adapter = new STGTK_Fake_Kit_Adapter(
+			array(
+				'system_colors'     => array(),
+				'custom_colors'     => array_merge(
+					stgtk_make_ramp_tokens( 'primary', 'p' ),
+					stgtk_make_ramp_tokens( 'cornflower', 'c' ),
+					stgtk_make_ramp_tokens( 'neutral', 'n' )
+				),
+				'system_typography' => array(
+					array(
+						'_id'                    => 'primary',
+						'title'                  => 'Primary',
+						'typography_font_family' => 'Montserrat',
+					),
+				),
+				'custom_typography' => array(),
+			)
+		);
+
+		$page = new Brand_Styles_Page( new Brand_Styles_Service( $adapter ) );
+		ob_start();
+		$page->render();
+		$html = (string) ob_get_clean();
+
+		stgtk_assert_false( false !== strpos( $html, 'stgtk-ramp-selector' ), 'Ramp selector form must be removed' );
+		stgtk_assert_false( false !== strpos( $html, 'stgtk-ramp-select' ), 'Ramp selector dropdown must be removed' );
+		stgtk_assert_false( false !== strpos( $html, '<optgroup' ), 'Native font optgroup selects must be replaced by searchable font pickers' );
+		stgtk_assert_contains( 'id="stgtk-font-groups-data"', $html );
+		stgtk_assert_contains( 'class="stgtk-font-picker"', $html );
+		stgtk_assert_contains( 'id="stgtk-heading-font" name="stgtk_heading_font"', $html );
+		stgtk_assert_contains( 'id="stgtk-body-font" name="stgtk_body_font"', $html );
+		stgtk_assert_contains( 'stgtk-font-family-override', $html );
+		stgtk_assert_contains( 'data-ramp-prefix="primary"', $html );
+	}
+);

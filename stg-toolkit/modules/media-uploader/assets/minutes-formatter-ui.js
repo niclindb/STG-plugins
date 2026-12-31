@@ -2,10 +2,21 @@
  * STG Toolkit — Minutes Formatter UI
  *
  * Thin view over window.STGTK_MinutesFormatter.createMinutesSession().
- * Mounted directly inside the Minutes tab by minutes-uploader.js.
+ * Mounted inside the Minutes mode panel by media-uploader.js.
  */
 (function (window, document) {
 	'use strict';
+
+	var VALID_TYPES = ['Agenda', 'Packet', 'Minutes', 'Other'];
+
+	function normalizeType(value) {
+		for (var i = 0; i < VALID_TYPES.length; i++) {
+			if (value === VALID_TYPES[i]) {
+				return value;
+			}
+		}
+		return 'Minutes';
+	}
 
 	function pad2(num) {
 		var n = Number(num);
@@ -32,12 +43,24 @@
 			var group = snapshot.yearGroups[i];
 			for (var j = 0; j < group.entries.length; j++) {
 				var entry = group.entries[j];
+				var otherParts = [];
+				if (Array.isArray(entry.others)) {
+					for (var k = 0; k < entry.others.length; k++) {
+						var other = entry.others[k];
+						otherParts.push(
+							(other && other.key ? other.key : '') + '=' +
+							(other && typeof other.customLabel === 'string' ? other.customLabel : '')
+						);
+					}
+				}
 				parts.push([
 					entry.year,
 					entry.month,
 					entry.day,
+					entry.agenda ? (entry.agenda.key || '') : '',
+					entry.packet ? (entry.packet.key || '') : '',
 					entry.minutes ? (entry.minutes.key || '') : '',
-					entry.agenda ? (entry.agenda.key || '') : ''
+					otherParts.join(',')
 				].join(':'));
 			}
 		}
@@ -49,22 +72,39 @@
 		select.className = 'stgtk-formatter-type-select';
 		select.setAttribute('aria-label', 'Document type for ' + (item.filename || 'file'));
 
-		var optMinutes = document.createElement('option');
-		optMinutes.value = 'Minutes';
-		optMinutes.textContent = 'Minutes';
-		select.appendChild(optMinutes);
+		for (var i = 0; i < VALID_TYPES.length; i++) {
+			var option = document.createElement('option');
+			option.value = VALID_TYPES[i];
+			option.textContent = VALID_TYPES[i];
+			select.appendChild(option);
+		}
 
-		var optAgenda = document.createElement('option');
-		optAgenda.value = 'Agenda';
-		optAgenda.textContent = 'Agenda';
-		select.appendChild(optAgenda);
-
-		select.value = item.type === 'Agenda' ? 'Agenda' : 'Minutes';
+		select.value = normalizeType(item.type);
 		select.addEventListener('change', function () {
-			onChange(select.value === 'Agenda' ? 'Agenda' : 'Minutes');
+			onChange(normalizeType(select.value));
 		});
 
 		return select;
+	}
+
+	function createCustomLabelInput(item, onInput, onChange) {
+		var input = document.createElement('input');
+		input.type = 'text';
+		input.className = 'stgtk-formatter-custom-label-input';
+		input.placeholder = 'Link label (e.g. Notice)';
+		input.value = typeof item.customLabel === 'string' ? item.customLabel : '';
+		input.setAttribute('aria-label', 'Custom link label for ' + (item.filename || 'file'));
+
+		input.addEventListener('input', function () {
+			onInput(input.value);
+		});
+		if (typeof onChange === 'function') {
+			input.addEventListener('change', function () {
+				onChange(input.value);
+			});
+		}
+
+		return input;
 	}
 
 	function createLabelInput(item, onInput, onChange) {
@@ -110,7 +150,7 @@
 		var core = window.STGTK_MinutesFormatter;
 
 		if (!container) {
-			return;
+			return null;
 		}
 
 		if (!core || typeof core.createMinutesSession !== 'function') {
@@ -118,20 +158,19 @@
 			missingMsg.className = 'stgtk-modal-status stgtk-is-error';
 			missingMsg.textContent = 'Minutes Formatter core script is not loaded.';
 			container.appendChild(missingMsg);
-			return;
+			return null;
 		}
 
 		var session = core.createMinutesSession();
-		var expandedYears = Object.create(null);
 		var yearRefs = Object.create(null);
-		var allPreviewOpen = null;
 		var lastSnapshot = null;
 		var lastSortSignature = '';
+		var pendingFocusCustomKey = null;
 
 		/* Intro */
 		var intro = document.createElement('p');
 		intro.className = 'stgtk-panel-intro';
-		intro.textContent = 'Upload or select Minutes and Agenda files to detect dates, fix missing dates, add optional meeting labels, and copy accessible HTML by year or all at once.';
+		intro.textContent = 'Upload or select meeting documents (Agenda, Packet, Minutes, or Other) to detect dates, fix missing dates, add optional meeting labels, and copy accessible HTML by year or all at once.';
 		container.appendChild(intro);
 
 		/* Top actions */
@@ -172,6 +211,25 @@
 		emptyState.textContent = 'No files selected yet.';
 		container.appendChild(emptyState);
 
+		/* Manual copy fallback (shown only when clipboard write fails) */
+		var copyFallback = document.createElement('div');
+		copyFallback.className = 'stgtk-formatter-copy-fallback';
+		copyFallback.hidden = true;
+
+		var copyFallbackMsg = document.createElement('p');
+		copyFallbackMsg.className = 'stgtk-modal-status stgtk-is-error';
+		copyFallbackMsg.textContent = 'Could not copy automatically. Select the HTML below and copy manually.';
+		copyFallback.appendChild(copyFallbackMsg);
+
+		var copyFallbackOutput = document.createElement('textarea');
+		copyFallbackOutput.id = 'stgtk-formatter-copy-fallback-output';
+		copyFallbackOutput.className = 'stgtk-quick-url-output';
+		copyFallbackOutput.readOnly = true;
+		copyFallbackOutput.setAttribute('aria-label', 'Formatted HTML for manual copy');
+		copyFallback.appendChild(copyFallbackOutput);
+
+		container.appendChild(copyFallback);
+
 		/* Needs Date (N) review section */
 		var needsDateSection = document.createElement('section');
 		needsDateSection.className = 'stgtk-needs-date-section';
@@ -200,29 +258,19 @@
 		yearsContainer.hidden = true;
 		container.appendChild(yearsContainer);
 
-		/* Flat Copy All HTML preview (collapsible) */
-		var allPreviewDetails = document.createElement('details');
-		allPreviewDetails.className = 'stgtk-formatter-all-preview';
-		allPreviewDetails.hidden = true;
+		function hideCopyFallback() {
+			copyFallback.hidden = true;
+			copyFallbackOutput.value = '';
+		}
 
-		var allPreviewSummary = document.createElement('summary');
-		allPreviewSummary.className = 'stgtk-formatter-all-preview-summary';
-		allPreviewSummary.textContent = 'All HTML preview (flat)';
-		allPreviewDetails.appendChild(allPreviewSummary);
+		function showCopyFallback(text) {
+			copyFallbackOutput.value = text;
+			copyFallback.hidden = false;
+			copyFallbackOutput.focus();
+			copyFallbackOutput.select();
+		}
 
-		var allPreviewOutput = document.createElement('textarea');
-		allPreviewOutput.id = 'stgtk-formatter-html-output';
-		allPreviewOutput.className = 'stgtk-quick-url-output';
-		allPreviewOutput.readOnly = true;
-		allPreviewDetails.appendChild(allPreviewOutput);
-
-		allPreviewDetails.addEventListener('toggle', function () {
-			allPreviewOpen = allPreviewDetails.open;
-		});
-
-		container.appendChild(allPreviewDetails);
-
-		function updatePreviewsInPlace(snapshot) {
+		function updateStateInPlace(snapshot) {
 			lastSnapshot = snapshot;
 			var groupMap = Object.create(null);
 			for (var i = 0; i < snapshot.yearGroups.length; i++) {
@@ -240,10 +288,8 @@
 				refs.countEl.textContent = group.entryCount + ' ' + pluralize(group.entryCount, 'entry', 'entries');
 				refs.copyBtn.textContent = 'Copy ' + group.year + ' (' + group.entryCount + ')';
 				refs.copyBtn.disabled = !group.html;
-				refs.previewOutput.value = group.html;
 			}
 
-			allPreviewOutput.value = snapshot.flatHtml;
 			copyAllBtn.disabled = !snapshot.copyAllPayload;
 
 			if (snapshot.unresolvedCount > 0 && snapshot.yearGroups.length > 0) {
@@ -255,22 +301,40 @@
 			}
 		}
 
-		function copyHtmlWithFeedback(payload, fallbackTextarea) {
+		function copyHtmlWithFeedback(payload) {
 			if (!payload || !payload.text || typeof copyText !== 'function') {
 				return;
 			}
 			copyText(payload.text, payload.toastMessage).then(function (copied) {
-				if (!copied && fallbackTextarea) {
-					if (fallbackTextarea.closest) {
-						var details = fallbackTextarea.closest('details');
-						if (details) {
-							details.open = true;
-						}
-					}
-					fallbackTextarea.focus();
-					fallbackTextarea.select();
+				if (copied) {
+					hideCopyFallback();
+				} else {
+					showCopyFallback(payload.text);
 				}
 			});
+		}
+
+		function buildCustomLabelControl(item, isDated) {
+			var itemKey = item.key;
+			return createCustomLabelInput(
+				item,
+				function (nextCustomLabel) {
+					session.setCustomLabel(itemKey, nextCustomLabel);
+					if (isDated) {
+						updateStateInPlace(session.getSnapshot());
+					}
+				},
+				function (nextCustomLabel) {
+					session.setCustomLabel(itemKey, nextCustomLabel);
+					if (isDated) {
+						var snapshot = session.getSnapshot();
+						updateStateInPlace(snapshot);
+						if (getSnapshotSignature(snapshot) !== lastSortSignature) {
+							window.setTimeout(render, 0);
+						}
+					}
+				}
+			);
 		}
 
 		function renderNeedsDateRow(item) {
@@ -305,7 +369,18 @@
 
 			controls.appendChild(createTypeSelect(item, function (nextType) {
 				session.setType(itemKey, nextType);
+				if (nextType === 'Other') {
+					pendingFocusCustomKey = itemKey;
+				}
+				render();
 			}));
+
+			var customInput = null;
+			if (item.type === 'Other') {
+				customInput = buildCustomLabelControl(item, false);
+				customInput.setAttribute('data-stgtk-item-key', itemKey);
+				controls.appendChild(customInput);
+			}
 
 			controls.appendChild(createLabelInput(item, function (nextLabel) {
 				session.setLabel(itemKey, nextLabel);
@@ -356,8 +431,17 @@
 
 			controls.appendChild(createTypeSelect(item, function (nextType) {
 				session.setType(itemKey, nextType);
+				if (nextType === 'Other') {
+					pendingFocusCustomKey = itemKey;
+				}
 				render();
 			}));
+
+			if (item.type === 'Other') {
+				var customInput = buildCustomLabelControl(item, true);
+				customInput.setAttribute('data-stgtk-item-key', itemKey);
+				controls.appendChild(customInput);
+			}
 
 			controls.appendChild(createLabelInput(
 				item,
@@ -365,7 +449,7 @@
 					var updated = session.setLabel(itemKey, nextLabel);
 					if (updated) {
 						dateEl.textContent = core.formatFullDate(updated.year, updated.month, updated.day, updated.label);
-						updatePreviewsInPlace(session.getSnapshot());
+						updateStateInPlace(session.getSnapshot());
 					}
 				},
 				function (nextLabel) {
@@ -373,7 +457,7 @@
 					if (updated) {
 						dateEl.textContent = core.formatFullDate(updated.year, updated.month, updated.day, updated.label);
 						var snapshot = session.getSnapshot();
-						updatePreviewsInPlace(snapshot);
+						updateStateInPlace(snapshot);
 						if (getSnapshotSignature(snapshot) !== lastSortSignature) {
 							window.setTimeout(render, 0);
 						}
@@ -396,6 +480,21 @@
 			return row;
 		}
 
+		function focusPendingCustomInput() {
+			if (!pendingFocusCustomKey) {
+				return;
+			}
+			var keyToFocus = pendingFocusCustomKey;
+			pendingFocusCustomKey = null;
+			var inputs = container.querySelectorAll('.stgtk-formatter-custom-label-input');
+			for (var i = 0; i < inputs.length; i++) {
+				if (inputs[i].getAttribute('data-stgtk-item-key') === keyToFocus) {
+					inputs[i].focus();
+					break;
+				}
+			}
+		}
+
 		function render() {
 			while (needsDateList.firstChild) {
 				needsDateList.removeChild(needsDateList.firstChild);
@@ -416,9 +515,9 @@
 				emptyState.hidden = false;
 				needsDateSection.hidden = true;
 				yearsContainer.hidden = true;
-				allPreviewDetails.hidden = true;
 				missingWarnBadge.hidden = true;
-				allPreviewOutput.value = '';
+				hideCopyFallback();
+				pendingFocusCustomKey = null;
 				return;
 			}
 
@@ -489,49 +588,47 @@
 						}
 						card.appendChild(yearList);
 
-						var previewDetails = document.createElement('details');
-						previewDetails.className = 'stgtk-year-preview';
-						previewDetails.open = Boolean(expandedYears[group.year]);
-						previewDetails.addEventListener('toggle', function () {
-							expandedYears[group.year] = previewDetails.open;
-						});
-
-						var previewSummary = document.createElement('summary');
-						previewSummary.className = 'stgtk-year-preview-summary';
-						previewSummary.textContent = 'Preview ' + group.year + ' HTML';
-						previewDetails.appendChild(previewSummary);
-
-						var previewOutput = document.createElement('textarea');
-						previewOutput.className = 'stgtk-quick-url-output stgtk-year-preview-output';
-						previewOutput.readOnly = true;
-						previewOutput.value = group.html;
-						previewDetails.appendChild(previewOutput);
-
-						card.appendChild(previewDetails);
-
 						copyYearBtn.addEventListener('click', function () {
 							var payload = lastSnapshot ? lastSnapshot.getYearCopyPayload(group.year) : null;
-							copyHtmlWithFeedback(payload, previewOutput);
+							copyHtmlWithFeedback(payload);
 						});
 
 						yearRefs[group.year] = {
 							countEl: countEl,
-							copyBtn: copyYearBtn,
-							previewOutput: previewOutput
+							copyBtn: copyYearBtn
 						};
 
 						yearsContainer.appendChild(card);
 					}(snapshot.yearGroups[g]));
 				}
-
-				allPreviewDetails.hidden = false;
-				allPreviewOutput.value = snapshot.flatHtml;
-				allPreviewDetails.open = allPreviewOpen === null ? snapshot.yearGroups.length === 1 : allPreviewOpen;
 			} else {
 				yearsContainer.hidden = true;
-				allPreviewDetails.hidden = true;
-				allPreviewOutput.value = '';
 			}
+
+			focusPendingCustomInput();
+		}
+
+		function addAttachments(selected, notify) {
+			if (!Array.isArray(selected) || selected.length === 0) {
+				return 0;
+			}
+			var added = session.addAttachments(selected);
+			render();
+			if (notify && added > 0 && typeof showToast === 'function') {
+				showToast(added === 1 ? 'Added 1 file.' : 'Added ' + added + ' files.');
+			}
+			return added;
+		}
+
+		function hasItems() {
+			var snapshot = session.getSnapshot();
+			return snapshot.items.length > 0;
+		}
+
+		function clear() {
+			session.clear();
+			hideCopyFallback();
+			render();
 		}
 
 		pickBtn.addEventListener('click', function () {
@@ -539,29 +636,25 @@
 				return;
 			}
 			openMediaPicker(function (selected) {
-				if (!Array.isArray(selected) || selected.length === 0) {
-					return;
-				}
-				var added = session.addAttachments(selected);
-				render();
-				if (added > 0 && typeof showToast === 'function') {
-					showToast(added === 1 ? 'Added 1 file.' : 'Added ' + added + ' files.');
-				}
+				addAttachments(selected, true);
 			});
 		});
 
-		clearBtn.addEventListener('click', function () {
-			session.clear();
-			expandedYears = Object.create(null);
-			allPreviewOpen = null;
-			render();
-		});
+		clearBtn.addEventListener('click', clear);
 
 		copyAllBtn.addEventListener('click', function () {
-			copyHtmlWithFeedback(lastSnapshot ? lastSnapshot.copyAllPayload : null, allPreviewOutput);
+			copyHtmlWithFeedback(lastSnapshot ? lastSnapshot.copyAllPayload : null);
 		});
 
 		render();
+
+		return {
+			addAttachments: function (selected) {
+				return addAttachments(selected, false);
+			},
+			hasItems: hasItems,
+			clear: clear
+		};
 	}
 
 	window.STGTK_MinutesFormatterUI = {

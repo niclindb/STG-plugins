@@ -373,9 +373,6 @@ if ( ! \class_exists( __NAMESPACE__ . '\\Brand_Styles_Module', false ) ) {
 				'page' => Admin_Page::PAGE_SLUG,
 				'tab'  => self::TAB_SLUG,
 			);
-			if ( '' !== $flash['ramp'] ) {
-				$args['ramp'] = \rawurlencode( $flash['ramp'] );
-			}
 
 			\wp_safe_redirect( \add_query_arg( $args, \admin_url( 'admin.php' ) ) );
 			exit;

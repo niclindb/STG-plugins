@@ -1,26 +1,23 @@
 /*
- * STG Toolkit — Minutes Uploader Editor Modal Shell & Quick Media URL Mode
+ * STG Toolkit — Media Uploader Editor Modal Shell & Quick Media URL Mode
  *
- * Distinct action ID ('stgtk-minutes-uploader') and class prefix ('stgtk-')
+ * Distinct action ID ('stgtk-media-uploader') and class prefix ('stgtk-')
  * prevent collisions with the legacy elementor-upload-icon v1.2.1 plugin.
  */
 (function (window, document) {
 	'use strict';
 
-	var ACTION_ID = 'stgtk-minutes-uploader';
+	var ACTION_ID = 'stgtk-media-uploader';
 	var REGISTER_POLL_MS = 250;
 	var REGISTER_MAX_TRIES = 40;
 	var FALLBACK_DELAY_MS = 3000;
 
-	var rawI18n = window.STGTK_MINUTES_I18N || {};
+	var rawI18n = window.STGTK_MEDIA_I18N || {};
 	var i18n = {
-		actionTitle: rawI18n.actionTitle || 'Minutes Uploader',
-		modalTitle: rawI18n.modalTitle || 'Minutes Uploader',
-		closeLabel: rawI18n.closeLabel || 'Close',
-		closeAriaLabel: rawI18n.closeAriaLabel || 'Close Minutes Uploader modal',
-		tabListLabel: rawI18n.tabListLabel || 'Uploader modes',
-		tabFormatter: rawI18n.tabFormatter || 'Minutes Formatter',
-		tabQuickUrl: rawI18n.tabQuickUrl || 'Quick Media URL',
+		actionTitle: rawI18n.actionTitle || 'Media Uploader',
+		modalTitle: rawI18n.modalTitle || 'Media Uploader',
+		closeAriaLabel: rawI18n.closeAriaLabel || 'Close Media Uploader modal',
+		minutesToggleLabel: rawI18n.minutesToggleLabel || 'Uploading Minutes',
 		mediaTitle: rawI18n.mediaTitle || 'Upload or Select Files',
 		mediaButton: rawI18n.mediaButton || 'Use Selected Files',
 		quickUrlIntro: rawI18n.quickUrlIntro || 'Upload or select one or more files to immediately copy their URLs (one per line) to your clipboard.',
@@ -31,8 +28,14 @@
 		copiedManyUrls: rawI18n.copiedManyUrls || 'Copied %d URLs to clipboard.',
 		copySuccess: rawI18n.copySuccess || 'Copied to clipboard.',
 		copyFailed: rawI18n.copyFailed || 'Could not copy automatically. Select the text below and copy manually.',
+		snippetTriggerLabel: rawI18n.snippetTriggerLabel || 'Accordion Snippet',
+		snippetBackLabel: rawI18n.snippetBackLabel || 'Back',
+		snippetHeading: rawI18n.snippetHeading || 'Accordion Snippet Setup',
+		snippetStep1: rawI18n.snippetStep1 || 'Copy the snippet below and paste it into an Elementor HTML widget anywhere on the page.',
+		snippetStep2Prefix: rawI18n.snippetStep2Prefix || 'Add',
+		snippetStep2Class: rawI18n.snippetStep2Class || 'minutes-accordion',
+		snippetStep2Suffix: rawI18n.snippetStep2Suffix || 'to the CSS Classes field on the Advanced Accordion widget.',
 		copySnippetButton: rawI18n.copySnippetButton || 'Copy Accordion Snippet',
-		copySnippetNote: rawI18n.copySnippetNote || 'Works automatically on year-titled accordions; add CSS class minutes-accordion only for tabs without a year in their title.',
 		copySnippetToast: rawI18n.copySnippetToast || 'Accordion CSS & script snippet copied to clipboard',
 		copyFailedToast: rawI18n.copyFailedToast || 'Could not copy to clipboard — please copy manually',
 		mediaUnavailable: rawI18n.mediaUnavailable || 'WordPress media uploader is not available on this screen.',
@@ -42,9 +45,12 @@
 	var state = {
 		modalBuilt: false,
 		isOpen: false,
-		activeTab: 'formatter',
+		minutesMode: false,
+		showingSnippet: false,
 		lastFocusedElement: null,
 		lastCopiedUrls: '',
+		lastQuickFiles: [],
+		formatterApi: null,
 		actionRegistered: false,
 		fallbackScheduled: false,
 		registerTimer: null,
@@ -56,28 +62,21 @@
 		backdrop: null,
 		dialog: null,
 		status: null,
-		tabFormatter: null,
-		tabQuickUrl: null,
+		mainView: null,
+		snippetView: null,
+		minutesToggle: null,
+		snippetTrigger: null,
+		snippetBackBtn: null,
+		snippetFallback: null,
+		snippetFallbackOutput: null,
 		panelFormatter: null,
 		panelQuickUrl: null,
 		formatterRoot: null,
 		quickUrlResults: null,
 		quickUrlOutput: null,
-		footerHelpers: null,
 		fallbackBtn: null,
 		toast: null
 	};
-
-	function normalizeTabSlug(tabSlug) {
-		if (!tabSlug) {
-			return 'formatter';
-		}
-		var slug = String(tabSlug).toLowerCase();
-		if (slug === 'quick-url' || slug === 'quick-media-url' || slug === 'quickurl') {
-			return 'quick-url';
-		}
-		return 'formatter';
-	}
 
 	function createSvgIcon(size) {
 		var ns = 'http://www.w3.org/2000/svg';
@@ -107,7 +106,7 @@
 	}
 
 	function makeReactIcon(ReactLib) {
-		return function StgtkMinutesUploadIcon() {
+		return function StgtkMediaUploadIcon() {
 			if (
 				window.elementorV2 &&
 				window.elementorV2.icons &&
@@ -384,6 +383,8 @@
 			return;
 		}
 
+		state.lastQuickFiles = files.slice();
+
 		var joined = urls.join('\n');
 		state.lastCopiedUrls = joined;
 		if (els.quickUrlOutput) {
@@ -407,64 +408,70 @@
 		});
 	}
 
-	function mountAccordionSnippetHelper(container) {
-		var wrapper = document.createElement('div');
-		wrapper.className = 'stgtk-accordion-helper';
-
-		var btn = document.createElement('button');
-		btn.type = 'button';
-		btn.id = 'stgtk-copy-accordion-btn';
-		btn.className = 'stgtk-btn stgtk-btn-secondary stgtk-accordion-helper-btn';
-		btn.textContent = i18n.copySnippetButton;
-		btn.addEventListener('click', function () {
-			if (
-				!window.STGTK_AccordionHelper ||
-				typeof window.STGTK_AccordionHelper.getAccordionSnippetHtml !== 'function'
-			) {
-				showInlineStatus(i18n.copyFailedToast, 'error');
-				return;
+	function syncViewState() {
+		if (els.minutesToggle) {
+			els.minutesToggle.checked = state.minutesMode;
+			els.minutesToggle.setAttribute('aria-checked', state.minutesMode ? 'true' : 'false');
+		}
+		if (els.snippetTrigger) {
+			els.snippetTrigger.hidden = !state.minutesMode;
+		}
+		if (els.panelQuickUrl) {
+			els.panelQuickUrl.hidden = state.minutesMode;
+		}
+		if (els.panelFormatter) {
+			els.panelFormatter.hidden = !state.minutesMode;
+		}
+		if (els.mainView) {
+			els.mainView.hidden = state.showingSnippet;
+		}
+		if (els.snippetView) {
+			els.snippetView.hidden = !state.showingSnippet;
+		}
+		if (!state.showingSnippet && els.snippetFallback) {
+			els.snippetFallback.hidden = true;
+			if (els.snippetFallbackOutput) {
+				els.snippetFallbackOutput.value = '';
 			}
-			var snippet = window.STGTK_AccordionHelper.getAccordionSnippetHtml();
-			copyText(snippet, i18n.copySnippetToast).then(function (copied) {
-				if (!copied) {
-					showInlineStatus(i18n.copyFailedToast, 'error');
-					showToast(i18n.copyFailedToast, 'error');
-				}
-			});
-		});
-
-		var note = document.createElement('span');
-		note.className = 'stgtk-accordion-helper-note';
-		note.textContent = i18n.copySnippetNote;
-
-		wrapper.appendChild(btn);
-		wrapper.appendChild(note);
-		container.appendChild(wrapper);
+		}
 	}
 
-	function switchTab(tabSlug, moveFocus) {
-		var slug = normalizeTabSlug(tabSlug);
-		state.activeTab = slug;
-
-		var isFormatter = slug === 'formatter';
-
-		if (els.tabFormatter && els.panelFormatter) {
-			els.tabFormatter.setAttribute('aria-selected', isFormatter ? 'true' : 'false');
-			els.tabFormatter.tabIndex = isFormatter ? 0 : -1;
-			els.panelFormatter.hidden = !isFormatter;
+	function showSnippetView() {
+		state.showingSnippet = true;
+		showInlineStatus('', '');
+		syncViewState();
+		if (els.snippetBackBtn && typeof els.snippetBackBtn.focus === 'function') {
+			els.snippetBackBtn.focus();
 		}
+	}
 
-		if (els.tabQuickUrl && els.panelQuickUrl) {
-			els.tabQuickUrl.setAttribute('aria-selected', isFormatter ? 'false' : 'true');
-			els.tabQuickUrl.tabIndex = isFormatter ? -1 : 0;
-			els.panelQuickUrl.hidden = isFormatter;
+	function hideSnippetView() {
+		state.showingSnippet = false;
+		showInlineStatus('', '');
+		syncViewState();
+		if (els.snippetTrigger && !els.snippetTrigger.hidden && typeof els.snippetTrigger.focus === 'function') {
+			els.snippetTrigger.focus();
+		} else if (els.minutesToggle && typeof els.minutesToggle.focus === 'function') {
+			els.minutesToggle.focus();
 		}
+	}
 
-		if (moveFocus) {
-			var target = isFormatter ? els.tabFormatter : els.tabQuickUrl;
-			if (target && typeof target.focus === 'function') {
-				target.focus();
-			}
+	function setMinutesMode(enabled) {
+		state.minutesMode = Boolean(enabled);
+		if (!state.minutesMode) {
+			state.showingSnippet = false;
+		}
+		showInlineStatus('', '');
+		syncViewState();
+
+		if (
+			state.minutesMode &&
+			state.formatterApi &&
+			typeof state.formatterApi.hasItems === 'function' &&
+			!state.formatterApi.hasItems() &&
+			state.lastQuickFiles.length > 0
+		) {
+			state.formatterApi.addAttachments(state.lastQuickFiles);
 		}
 	}
 
@@ -522,18 +529,99 @@
 		}
 	}
 
-	function onTabKeydown(event) {
-		if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-			event.preventDefault();
-			var next = state.activeTab === 'formatter' ? 'quick-url' : 'formatter';
-			switchTab(next, true);
-		} else if (event.key === 'Home') {
-			event.preventDefault();
-			switchTab('formatter', true);
-		} else if (event.key === 'End') {
-			event.preventDefault();
-			switchTab('quick-url', true);
-		}
+	function buildSnippetView() {
+		var snippetView = document.createElement('div');
+		snippetView.id = 'stgtk-snippet-view';
+		snippetView.className = 'stgtk-snippet-view';
+		snippetView.hidden = true;
+
+		var backBtn = document.createElement('button');
+		backBtn.type = 'button';
+		backBtn.id = 'stgtk-snippet-back-btn';
+		backBtn.className = 'stgtk-btn-link stgtk-snippet-back-btn';
+		backBtn.textContent = '\u2190 ' + i18n.snippetBackLabel;
+		backBtn.addEventListener('click', hideSnippetView);
+		snippetView.appendChild(backBtn);
+
+		var heading = document.createElement('h3');
+		heading.className = 'stgtk-snippet-heading';
+		heading.textContent = i18n.snippetHeading;
+		snippetView.appendChild(heading);
+
+		var steps = document.createElement('ol');
+		steps.className = 'stgtk-snippet-steps';
+
+		var step1 = document.createElement('li');
+		step1.textContent = i18n.snippetStep1;
+		steps.appendChild(step1);
+
+		var step2 = document.createElement('li');
+		step2.appendChild(document.createTextNode(i18n.snippetStep2Prefix + ' '));
+		var classCode = document.createElement('code');
+		classCode.className = 'stgtk-snippet-code';
+		classCode.textContent = i18n.snippetStep2Class;
+		step2.appendChild(classCode);
+		step2.appendChild(document.createTextNode(' ' + i18n.snippetStep2Suffix));
+		steps.appendChild(step2);
+
+		snippetView.appendChild(steps);
+
+		var actions = document.createElement('div');
+		actions.className = 'stgtk-panel-actions';
+
+		var copyBtn = document.createElement('button');
+		copyBtn.type = 'button';
+		copyBtn.id = 'stgtk-copy-accordion-btn';
+		copyBtn.className = 'stgtk-btn stgtk-btn-primary';
+		copyBtn.textContent = i18n.copySnippetButton;
+		actions.appendChild(copyBtn);
+		snippetView.appendChild(actions);
+
+		var fallback = document.createElement('div');
+		fallback.className = 'stgtk-snippet-copy-fallback';
+		fallback.hidden = true;
+
+		var fallbackMsg = document.createElement('p');
+		fallbackMsg.className = 'stgtk-modal-status stgtk-is-error';
+		fallbackMsg.textContent = i18n.copyFailedToast;
+		fallback.appendChild(fallbackMsg);
+
+		var fallbackOutput = document.createElement('textarea');
+		fallbackOutput.id = 'stgtk-snippet-fallback-output';
+		fallbackOutput.className = 'stgtk-quick-url-output';
+		fallbackOutput.readOnly = true;
+		fallbackOutput.setAttribute('aria-label', i18n.copySnippetButton);
+		fallback.appendChild(fallbackOutput);
+
+		snippetView.appendChild(fallback);
+
+		copyBtn.addEventListener('click', function () {
+			if (
+				!window.STGTK_AccordionHelper ||
+				typeof window.STGTK_AccordionHelper.getAccordionSnippetHtml !== 'function'
+			) {
+				showInlineStatus(i18n.copyFailedToast, 'error');
+				return;
+			}
+			var snippet = window.STGTK_AccordionHelper.getAccordionSnippetHtml();
+			copyText(snippet, i18n.copySnippetToast).then(function (copied) {
+				if (copied) {
+					fallback.hidden = true;
+					fallbackOutput.value = '';
+				} else {
+					fallbackOutput.value = snippet;
+					fallback.hidden = false;
+					fallbackOutput.focus();
+					fallbackOutput.select();
+					showToast(i18n.copyFailedToast, 'error');
+				}
+			});
+		});
+
+		els.snippetBackBtn = backBtn;
+		els.snippetFallback = fallback;
+		els.snippetFallbackOutput = fallbackOutput;
+		return snippetView;
 	}
 
 	function ensureModalDom() {
@@ -578,45 +666,6 @@
 		header.appendChild(closeBtn);
 		dialog.appendChild(header);
 
-		/* Tabs */
-		var tabList = document.createElement('div');
-		tabList.className = 'stgtk-tabs';
-		tabList.setAttribute('role', 'tablist');
-		tabList.setAttribute('aria-label', i18n.tabListLabel);
-
-		var tabFormatter = document.createElement('button');
-		tabFormatter.type = 'button';
-		tabFormatter.id = 'stgtk-tab-formatter';
-		tabFormatter.className = 'stgtk-tab';
-		tabFormatter.setAttribute('role', 'tab');
-		tabFormatter.setAttribute('aria-controls', 'stgtk-panel-formatter');
-		tabFormatter.setAttribute('aria-selected', 'true');
-		tabFormatter.setAttribute('data-stgtk-tab', 'formatter');
-		tabFormatter.tabIndex = 0;
-		tabFormatter.textContent = i18n.tabFormatter;
-		tabFormatter.addEventListener('click', function () {
-			switchTab('formatter', false);
-		});
-		tabFormatter.addEventListener('keydown', onTabKeydown);
-		tabList.appendChild(tabFormatter);
-
-		var tabQuickUrl = document.createElement('button');
-		tabQuickUrl.type = 'button';
-		tabQuickUrl.id = 'stgtk-tab-quick-url';
-		tabQuickUrl.className = 'stgtk-tab';
-		tabQuickUrl.setAttribute('role', 'tab');
-		tabQuickUrl.setAttribute('aria-controls', 'stgtk-panel-quick-url');
-		tabQuickUrl.setAttribute('aria-selected', 'false');
-		tabQuickUrl.setAttribute('data-stgtk-tab', 'quick-url');
-		tabQuickUrl.tabIndex = -1;
-		tabQuickUrl.textContent = i18n.tabQuickUrl;
-		tabQuickUrl.addEventListener('click', function () {
-			switchTab('quick-url', false);
-		});
-		tabQuickUrl.addEventListener('keydown', onTabKeydown);
-		tabList.appendChild(tabQuickUrl);
-		dialog.appendChild(tabList);
-
 		/* Body */
 		var body = document.createElement('div');
 		body.className = 'stgtk-modal-body';
@@ -629,25 +678,57 @@
 		status.hidden = true;
 		body.appendChild(status);
 
-		/* Panel 1: Minutes Formatter */
-		var panelFormatter = document.createElement('div');
-		panelFormatter.id = 'stgtk-panel-formatter';
-		panelFormatter.className = 'stgtk-tab-panel';
-		panelFormatter.setAttribute('role', 'tabpanel');
-		panelFormatter.setAttribute('aria-labelledby', 'stgtk-tab-formatter');
+		/* Main view */
+		var mainView = document.createElement('div');
+		mainView.id = 'stgtk-main-view';
+		mainView.className = 'stgtk-main-view';
 
-		var formatterRoot = document.createElement('div');
-		formatterRoot.id = 'stgtk-formatter-root';
-		panelFormatter.appendChild(formatterRoot);
-		body.appendChild(panelFormatter);
+		/* Mode bar: Uploading Minutes toggle (left) + Accordion Snippet trigger (right) */
+		var modeBar = document.createElement('div');
+		modeBar.className = 'stgtk-mode-bar';
 
-		/* Panel 2: Quick Media URL */
+		var toggleLabel = document.createElement('label');
+		toggleLabel.className = 'stgtk-toggle';
+		toggleLabel.setAttribute('for', 'stgtk-minutes-toggle');
+
+		var toggleInput = document.createElement('input');
+		toggleInput.type = 'checkbox';
+		toggleInput.id = 'stgtk-minutes-toggle';
+		toggleInput.className = 'stgtk-toggle-input';
+		toggleInput.setAttribute('role', 'switch');
+		toggleInput.setAttribute('aria-checked', 'false');
+		toggleInput.addEventListener('change', function () {
+			setMinutesMode(toggleInput.checked);
+		});
+		toggleLabel.appendChild(toggleInput);
+
+		var toggleTrack = document.createElement('span');
+		toggleTrack.className = 'stgtk-toggle-track';
+		toggleTrack.setAttribute('aria-hidden', 'true');
+		toggleLabel.appendChild(toggleTrack);
+
+		var toggleText = document.createElement('span');
+		toggleText.className = 'stgtk-toggle-label';
+		toggleText.textContent = i18n.minutesToggleLabel;
+		toggleLabel.appendChild(toggleText);
+
+		modeBar.appendChild(toggleLabel);
+
+		var snippetTrigger = document.createElement('button');
+		snippetTrigger.type = 'button';
+		snippetTrigger.id = 'stgtk-snippet-trigger';
+		snippetTrigger.className = 'stgtk-btn-link stgtk-snippet-trigger';
+		snippetTrigger.textContent = i18n.snippetTriggerLabel;
+		snippetTrigger.hidden = true;
+		snippetTrigger.addEventListener('click', showSnippetView);
+		modeBar.appendChild(snippetTrigger);
+
+		mainView.appendChild(modeBar);
+
+		/* Plain Media panel (toggle OFF) */
 		var panelQuickUrl = document.createElement('div');
 		panelQuickUrl.id = 'stgtk-panel-quick-url';
-		panelQuickUrl.className = 'stgtk-tab-panel';
-		panelQuickUrl.setAttribute('role', 'tabpanel');
-		panelQuickUrl.setAttribute('aria-labelledby', 'stgtk-tab-quick-url');
-		panelQuickUrl.hidden = true;
+		panelQuickUrl.className = 'stgtk-mode-panel';
 
 		var quickIntro = document.createElement('p');
 		quickIntro.className = 'stgtk-panel-intro';
@@ -704,58 +785,59 @@
 		recopyRow.appendChild(recopyBtn);
 		quickResults.appendChild(recopyRow);
 		panelQuickUrl.appendChild(quickResults);
-		body.appendChild(panelQuickUrl);
+		mainView.appendChild(panelQuickUrl);
+
+		/* Minutes Formatter panel (toggle ON) */
+		var panelFormatter = document.createElement('div');
+		panelFormatter.id = 'stgtk-panel-formatter';
+		panelFormatter.className = 'stgtk-mode-panel';
+		panelFormatter.hidden = true;
+
+		var formatterRoot = document.createElement('div');
+		formatterRoot.id = 'stgtk-formatter-root';
+		panelFormatter.appendChild(formatterRoot);
+		mainView.appendChild(panelFormatter);
+
+		body.appendChild(mainView);
+
+		/* In-modal Accordion Snippet instructions view */
+		var snippetView = buildSnippetView();
+		body.appendChild(snippetView);
+
 		dialog.appendChild(body);
-
-		/* Footer */
-		var footer = document.createElement('div');
-		footer.className = 'stgtk-modal-footer';
-
-		var footerHelpers = document.createElement('div');
-		footerHelpers.id = 'stgtk-modal-footer-helpers';
-		footerHelpers.className = 'stgtk-modal-footer-helpers';
-		footer.appendChild(footerHelpers);
-
-		var footerCloseBtn = document.createElement('button');
-		footerCloseBtn.type = 'button';
-		footerCloseBtn.className = 'stgtk-btn stgtk-btn-secondary';
-		footerCloseBtn.textContent = i18n.closeLabel;
-		footerCloseBtn.addEventListener('click', closeModal);
-		footer.appendChild(footerCloseBtn);
-
-		dialog.appendChild(footer);
 		backdrop.appendChild(dialog);
 		document.body.appendChild(backdrop);
 
 		els.backdrop = backdrop;
 		els.dialog = dialog;
 		els.status = status;
-		els.tabFormatter = tabFormatter;
-		els.tabQuickUrl = tabQuickUrl;
+		els.mainView = mainView;
+		els.snippetView = snippetView;
+		els.minutesToggle = toggleInput;
+		els.snippetTrigger = snippetTrigger;
 		els.panelFormatter = panelFormatter;
 		els.panelQuickUrl = panelQuickUrl;
 		els.formatterRoot = formatterRoot;
 		els.quickUrlResults = quickResults;
 		els.quickUrlOutput = quickOutput;
-		els.footerHelpers = footerHelpers;
 		state.modalBuilt = true;
 
 		if (
 			window.STGTK_MinutesFormatterUI &&
 			typeof window.STGTK_MinutesFormatterUI.mount === 'function'
 		) {
-			window.STGTK_MinutesFormatterUI.mount({
+			state.formatterApi = window.STGTK_MinutesFormatterUI.mount({
 				container: formatterRoot,
 				openMediaPicker: openMediaPicker,
 				copyText: copyText,
 				showToast: showToast
-			});
+			}) || null;
 		}
 
-		mountAccordionSnippetHelper(footerHelpers);
+		syncViewState();
 	}
 
-	function openModal(tabSlug) {
+	function openModal() {
 		ensureModalDom();
 
 		if (!state.isOpen) {
@@ -763,15 +845,15 @@
 			document.addEventListener('keydown', onDocumentKeydown, true);
 		}
 
+		state.showingSnippet = false;
 		showInlineStatus('', '');
-		switchTab(tabSlug || state.activeTab || 'formatter', false);
+		syncViewState();
 
 		els.backdrop.hidden = false;
 		state.isOpen = true;
 
-		var activeTabEl = state.activeTab === 'quick-url' ? els.tabQuickUrl : els.tabFormatter;
-		if (activeTabEl && typeof activeTabEl.focus === 'function') {
-			activeTabEl.focus();
+		if (els.minutesToggle && typeof els.minutesToggle.focus === 'function') {
+			els.minutesToggle.focus();
 		} else if (els.dialog) {
 			els.dialog.focus();
 		}
@@ -798,7 +880,7 @@
 	}
 
 	/* Public API */
-	window.STGTK_MinutesModal = {
+	window.STGTK_MediaModal = {
 		openModal: openModal,
 		closeModal: closeModal,
 		openMediaPicker: openMediaPicker,
@@ -828,9 +910,7 @@
 		btn.title = i18n.actionTitle;
 		btn.setAttribute('aria-label', i18n.actionTitle);
 		btn.appendChild(createSvgIcon(18));
-		btn.addEventListener('click', function () {
-			openModal('formatter');
-		});
+		btn.addEventListener('click', openModal);
 		document.body.appendChild(btn);
 		els.fallbackBtn = btn;
 	}
@@ -865,9 +945,7 @@
 				props: {
 					title: i18n.actionTitle,
 					icon: makeReactIcon(ReactLib),
-					onClick: function () {
-						openModal('formatter');
-					}
+					onClick: openModal
 				}
 			});
 			state.actionRegistered = true;

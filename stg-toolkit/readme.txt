@@ -9,7 +9,7 @@ Stable tag: 1.0.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Modular Elementor site-branding and meeting minutes plugin for STG-built client sites.
+Modular Elementor site-branding, media upload, and meeting minutes plugin for STG-built client sites.
 
 == Description ==
 

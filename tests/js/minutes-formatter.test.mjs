@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const Formatter = require('../../stg-toolkit/modules/minutes-uploader/assets/minutes-formatter-core.js');
+const Formatter = require('../../stg-toolkit/modules/media-uploader/assets/minutes-formatter-core.js');
+
+test('DOC_TYPES exports Agenda, Packet, Minutes, Other in canonical order', () => {
+	assert.deepEqual(Formatter.DOC_TYPES, ['Agenda', 'Packet', 'Minutes', 'Other']);
+});
 
 test('MONTH_NAMES exports all 12 full English month names in order', () => {
 	assert.deepEqual(Formatter.MONTH_NAMES, [
@@ -42,15 +46,18 @@ test('extractBasename and normalizeLabel are exported and normalize inputs clean
 	assert.equal(Formatter.normalizeLabel(null), '');
 });
 
-test('detectDocType defaults to Minutes and detects Agenda case-insensitively', () => {
+test('detectDocType detects Packet, Agenda, and defaults to Minutes case-insensitively', () => {
 	assert.equal(Formatter.detectDocType('2026-01-14-agenda.pdf'), 'Agenda');
 	assert.equal(Formatter.detectDocType('jan_14_2026_agenda.pdf'), 'Agenda');
 	assert.equal(Formatter.detectDocType('Agenda-2026-01-14.pdf'), 'Agenda');
 	assert.equal(Formatter.detectDocType('2026.01.14.AGENDA.pdf'), 'Agenda');
 	assert.equal(Formatter.detectDocType('20260114agenda.pdf'), 'Agenda');
+	assert.equal(Formatter.detectDocType('board-packet.pdf'), 'Packet');
+	assert.equal(Formatter.detectDocType('2026-01-14-Packet.pdf'), 'Packet');
+	assert.equal(Formatter.detectDocType('agenda-packet-2026-01-14.pdf'), 'Packet');
 	assert.equal(Formatter.detectDocType('2026-01-14-minutes.pdf'), 'Minutes');
 	assert.equal(Formatter.detectDocType('2026-01-14.pdf'), 'Minutes');
-	assert.equal(Formatter.detectDocType('board-packet.pdf'), 'Minutes');
+	assert.equal(Formatter.detectDocType('repackaged-report-2026-01-14.pdf'), 'Minutes');
 	assert.equal(Formatter.detectDocType('propaganda-report-2026-01-14.pdf'), 'Minutes');
 });
 
@@ -132,6 +139,7 @@ test('parseAttachment builds normalized record and extracts filename from URL wh
 		month: 1,
 		day: 14,
 		type: 'Agenda',
+		customLabel: '',
 		label: '',
 		needsDate: false,
 	});
@@ -246,12 +254,14 @@ test('renderEntryHtml matches STG exact accessible HTML contract including Q2 la
 		month: 1,
 		day: 14,
 		label: '',
-		minutes: { url: 'https://example.org/min.pdf' },
 		agenda: { url: 'https://example.org/ag.pdf' },
+		packet: null,
+		minutes: { url: 'https://example.org/min.pdf' },
+		others: [],
 	});
 	assert.equal(
 		paired,
-		'<div>January 14 -- <a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a> | <a href="https://example.org/ag.pdf" target="_blank" rel="noopener" aria-label="Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a></div>'
+		'<div>January 14 -- <a href="https://example.org/ag.pdf" target="_blank" rel="noopener" aria-label="Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a> | <a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a></div>'
 	);
 
 	const withLabel = Formatter.renderEntryHtml({
@@ -259,12 +269,81 @@ test('renderEntryHtml matches STG exact accessible HTML contract including Q2 la
 		month: 1,
 		day: 14,
 		label: 'Special Meeting',
-		minutes: { url: 'https://example.org/min.pdf' },
 		agenda: { url: 'https://example.org/ag.pdf' },
+		packet: { url: 'https://example.org/pkt.pdf' },
+		minutes: { url: 'https://example.org/min.pdf' },
+		others: [],
 	});
 	assert.equal(
 		withLabel,
-		'<div>January 14 (Special Meeting) -- <a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a> | <a href="https://example.org/ag.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a></div>'
+		'<div>January 14 (Special Meeting) -- <a href="https://example.org/ag.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a> | <a href="https://example.org/pkt.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Packet, January 14, 2026"><span style="text-decoration: underline;">Packet</span></a> | <a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Special Meeting Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a></div>'
+	);
+});
+
+test('pairs all four document types in Agenda | Packet | Minutes | <Other> order with alphabetical Other sorting and blank fallback', () => {
+	const items = [
+		Formatter.updateItemMetadata(
+			Formatter.parseAttachment({ id: 1, filename: '2026-04-09-recording.pdf', url: 'https://example.org/rec.pdf' }),
+			{ type: 'Other', customLabel: 'Recording' }
+		),
+		Formatter.parseAttachment({ id: 2, filename: '2026-04-09-minutes.pdf', url: 'https://example.org/min.pdf' }),
+		Formatter.parseAttachment({ id: 3, filename: '2026-04-09-packet.pdf', url: 'https://example.org/pkt.pdf' }),
+		Formatter.updateItemMetadata(
+			Formatter.parseAttachment({ id: 4, filename: '2026-04-09-notice.pdf', url: 'https://example.org/notice.pdf' }),
+			{ type: 'Other', customLabel: '  Notice & <Info> ' }
+		),
+		Formatter.updateItemMetadata(
+			Formatter.parseAttachment({ id: 5, filename: '2026-04-09-blank.pdf', url: 'https://example.org/blank.pdf' }),
+			{ type: 'Other', customLabel: '   ' }
+		),
+		Formatter.parseAttachment({ id: 6, filename: '2026-04-09-agenda.pdf', url: 'https://example.org/ag.pdf' }),
+	];
+
+	assert.equal(Formatter.getLinkLabel(items[4]), 'Document');
+	assert.equal(Formatter.getLinkLabel(items[0]), 'Recording');
+	assert.equal(Formatter.getLinkLabel(items[2]), 'Packet');
+
+	const html = Formatter.formatMinutesHtml(items);
+	assert.equal(
+		html,
+		'<div>April 9 -- '
+			+ '<a href="https://example.org/ag.pdf" target="_blank" rel="noopener" aria-label="Agenda, April 9, 2026"><span style="text-decoration: underline;">Agenda</span></a> | '
+			+ '<a href="https://example.org/pkt.pdf" target="_blank" rel="noopener" aria-label="Packet, April 9, 2026"><span style="text-decoration: underline;">Packet</span></a> | '
+			+ '<a href="https://example.org/min.pdf" target="_blank" rel="noopener" aria-label="Minutes, April 9, 2026"><span style="text-decoration: underline;">Minutes</span></a> | '
+			+ '<a href="https://example.org/blank.pdf" target="_blank" rel="noopener" aria-label="Document, April 9, 2026"><span style="text-decoration: underline;">Document</span></a> | '
+			+ '<a href="https://example.org/notice.pdf" target="_blank" rel="noopener" aria-label="Notice &amp; &lt;Info&gt;, April 9, 2026"><span style="text-decoration: underline;">Notice &amp; &lt;Info&gt;</span></a> | '
+			+ '<a href="https://example.org/rec.pdf" target="_blank" rel="noopener" aria-label="Recording, April 9, 2026"><span style="text-decoration: underline;">Recording</span></a>'
+			+ '</div>'
+	);
+});
+
+test('supports Packet-only and Other-only entries and splits duplicate same-type files cleanly', () => {
+	const packetOnly = Formatter.parseAttachment({ id: 1, filename: '2026-02-01-packet-1.pdf', url: 'https://example.org/pkt1.pdf' });
+	const packetDup = Formatter.parseAttachment({ id: 2, filename: '2026-02-01-packet-2.pdf', url: 'https://example.org/pkt2.pdf' });
+	const otherItem = Formatter.updateItemMetadata(
+		Formatter.parseAttachment({ id: 3, filename: '2026-02-01-handout.pdf', url: 'https://example.org/handout.pdf' }),
+		{ type: 'Other', customLabel: 'Handout' }
+	);
+	const otherOnly = Formatter.updateItemMetadata(
+		Formatter.parseAttachment({ id: 4, filename: '2026-03-01-notice.pdf', url: 'https://example.org/notice.pdf' }),
+		{ type: 'Other', customLabel: 'Notice' }
+	);
+
+	const entries = Formatter.pairAndSortEntries([packetOnly, packetDup, otherItem, otherOnly]);
+	assert.equal(entries.length, 3);
+	assert.equal(entries[0].packet.url, 'https://example.org/pkt1.pdf');
+	assert.equal(entries[0].others.length, 1);
+	assert.equal(entries[1].packet.url, 'https://example.org/pkt2.pdf');
+	assert.equal(entries[1].others.length, 0);
+	assert.equal(entries[2].agenda, null);
+	assert.equal(entries[2].packet, null);
+	assert.equal(entries[2].minutes, null);
+	assert.equal(entries[2].others.length, 1);
+
+	const html = Formatter.formatMinutesHtml([otherOnly]);
+	assert.equal(
+		html,
+		'<div>March 1 -- <a href="https://example.org/notice.pdf" target="_blank" rel="noopener" aria-label="Notice, March 1, 2026"><span style="text-decoration: underline;">Notice</span></a></div>'
 	);
 });
 
@@ -296,7 +375,7 @@ test('formatMinutesHtml joins chronologically sorted entry lines with newline', 
 	assert.equal(
 		html,
 		[
-			'<div>January 14 -- <a href="https://example.org/jan-min.pdf" target="_blank" rel="noopener" aria-label="Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a> | <a href="https://example.org/jan-ag.pdf" target="_blank" rel="noopener" aria-label="Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a></div>',
+			'<div>January 14 -- <a href="https://example.org/jan-ag.pdf" target="_blank" rel="noopener" aria-label="Agenda, January 14, 2026"><span style="text-decoration: underline;">Agenda</span></a> | <a href="https://example.org/jan-min.pdf" target="_blank" rel="noopener" aria-label="Minutes, January 14, 2026"><span style="text-decoration: underline;">Minutes</span></a></div>',
 			'<div>December 3 -- <a href="https://example.org/dec.pdf" target="_blank" rel="noopener" aria-label="Minutes, December 3, 2026"><span style="text-decoration: underline;">Minutes</span></a></div>',
 		].join('\n')
 	);
@@ -507,17 +586,19 @@ test('createMinutesSession handles multi-pick dedupe, Needs Date resolution, inl
 	assert.equal(snap.getYearCopyPayload(2026).toastMessage, 'Copied 1 2026 minutes entry');
 	assert.equal(snap.getYearCopyPayload(1999), null);
 
-	// Resolve Needs Date item into 2026-06-15 and label + retype it.
+	// Resolve Needs Date item into 2026-06-15, retype as Other with custom label, and label meeting.
 	const missingKey = snap.needsDate[0].key;
 	session.setDate(missingKey, '2026-06-15');
-	session.setType(missingKey, 'Agenda');
+	session.setType(missingKey, 'Other');
+	session.setCustomLabel(missingKey, '  Presentation ');
 	session.setLabel(missingKey, '  Special Meeting ');
 
 	snap = session.getSnapshot();
 	assert.equal(snap.unresolvedCount, 0);
 	assert.equal(snap.yearGroups[0].entryCount, 2);
 	assert.deepEqual(snap.yearGroups[0].entries.map((e) => `${e.month}-${e.day}`), ['1-14', '6-15']);
-	assert.ok(snap.yearGroups[0].html.includes('aria-label="Special Meeting Agenda, June 15, 2026"'));
+	assert.ok(snap.yearGroups[0].html.includes('aria-label="Special Meeting Presentation, June 15, 2026"'));
+	assert.ok(snap.yearGroups[0].html.includes('>Presentation</span></a>'));
 	assert.equal(snap.copyAllPayload.toastMessage, 'Formatted minutes HTML copied to clipboard');
 	assert.equal(snap.getYearCopyPayload(2026).toastMessage, 'Copied 2 2026 minutes entries');
 

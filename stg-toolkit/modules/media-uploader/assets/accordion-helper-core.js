@@ -1,5 +1,5 @@
 /**
- * Pure Accordion Helper core for STG Toolkit Minutes Uploader.
+ * Pure Accordion Helper core for STG Toolkit Media Uploader.
  *
  * Works both in the browser (window.STGTK_AccordionHelper) and in Node.js (module.exports).
  */
@@ -22,6 +22,14 @@
 		'.minutes-accordion .month::after {',
 		'  content: "\\2014";',
 		'  padding-left: 0.75em;',
+		'}',
+		'/* Remove auto-appended arrows/icons on PDF or target="_blank" links */',
+		'.minutes-accordion a::after,',
+		'.minutes-accordion a span::after,',
+		'.minutes-accordion a[href$=".pdf"]::after,',
+		'.minutes-accordion a[target="_blank"]::after {',
+		'  content: none !important;',
+		'  display: none !important;',
 		'}',
 	].join('\n');
 
@@ -50,13 +58,14 @@
 			'.minutes-accordion div',
 		].join(', ');
 		var YEAR_RE = /\b(19|20)\d{2}\b/;
-		var KEYWORDS_RE = /\b(minutes|agenda)\b/i;
+		var KEYWORDS_RE = /\b(minutes|agenda|packet)\b/i;
 		var LINE_SPLIT_RE = /<br\s*\/?>|\r?\n/i;
-		var DASH_ENTRY_RE = /(?:\s*--+|\s+[\-\u2013\u2014]|\s*[\u2013\u2014])\s*(?=(?:<(?:span|strong|em|b|i|u)\b[^>]*>\s*)*(?:<a[\s>]|\b(?:minutes|agenda)\b|\|))/i;
+		var DASH_ENTRY_RE = /(?:\s*--+|\s+[\-\u2013\u2014]|\s*[\u2013\u2014])\s*(?=(?:<(?:span|strong|em|b|i|u)\b[^>]*>\s*)*(?:<a[\s>]|\b(?:minutes|agenda|packet)\b|\|))/i;
 		var ANCHOR_OR_PIPE_RE = /<a[\s>]|\|/i;
 		var TRAILING_DASH_RE = /\s*(?:--+|[\-\u2013\u2014])\s*$/;
-		var MONTH_ENTRY_RE = /\b(?:january|february|march|april|may|june|july|august|september|sept|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b[^\n<]{0,60}(?:--+|\s-\s|[\u2013\u2014])\s*(?:minutes|agenda)\b/i;
-		var NUMERIC_DATE_ENTRY_RE = /\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b[^\n<]{0,60}(?:--+|\s-\s|[\u2013\u2014])\s*(?:minutes|agenda)\b/i;
+		var MONTH_ENTRY_RE = /\b(?:january|february|march|april|may|june|july|august|september|sept|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b[^\n<]{0,60}(?:--+|\s-\s|[\u2013\u2014])\s*(?:minutes|agenda|packet)\b/i;
+		var NUMERIC_DATE_ENTRY_RE = /\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b[^\n<]{0,60}(?:--+|\s-\s|[\u2013\u2014])\s*(?:minutes|agenda|packet)\b/i;
+		var DATE_DASH_LINK_RE = /(?:\b(?:january|february|march|april|may|june|july|august|september|sept|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b|\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b)[^\n<]{0,80}(?:\s*--+|\s+[\-\u2013\u2014]|\s*[\u2013\u2014])\s*(?:<(?:span|strong|em|b|i|u)\b[^>]*>\s*)*<a[\s>]/i;
 
 		function stripTags(html) {
 			return String(html || '')
@@ -158,7 +167,7 @@
 						depth -= 1;
 					} else if (depth === 0) {
 						var tail = line.slice(idx);
-						var kw = tail.match(/^(?:minutes|agenda)\b/i);
+						var kw = tail.match(/^(?:minutes|agenda|packet)\b/i);
 						if (kw && (idx === 0 || !/[a-zA-Z0-9_]/.test(line.charAt(idx - 1)))) {
 							return idx;
 						}
@@ -241,7 +250,7 @@
 					out += token;
 				} else {
 					out += token
-						.replace(/\b(minutes|agenda)\b/gi, '<span class="missing">$1</span>')
+						.replace(/\b(minutes|agenda|packet)\b/gi, '<span class="missing">$1</span>')
 						.replace(/\s*\|\s*/g, ' <span class="sep">|</span> ');
 				}
 			}
@@ -313,7 +322,7 @@
 			if (el.querySelector('div, p')) {
 				continue;
 			}
-			if (!KEYWORDS_RE.test(el.textContent || '')) {
+			if (!KEYWORDS_RE.test(el.textContent || '') && !DATE_DASH_LINK_RE.test(el.innerHTML || '')) {
 				continue;
 			}
 

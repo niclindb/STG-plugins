@@ -1,6 +1,6 @@
 # STG Toolkit
 
-**STG Toolkit** is a modular WordPress plugin for Elementor authored by STG. It bundles Elementor site-branding and meeting minutes workflows into one plugin with per-site toggles and a **zero frontend footprint** — everything runs strictly in WP Admin and the Elementor editor, so deactivating or removing it never changes live client pages.
+**STG Toolkit** is a modular WordPress plugin for Elementor authored by STG. It bundles Elementor site-branding, media upload, and meeting minutes workflows into one plugin with per-site toggles and a **zero frontend footprint** — everything runs strictly in WP Admin and the Elementor editor, so deactivating or removing it never changes live client pages.
 
 ## Requirements
 
@@ -13,7 +13,7 @@
 Each **Module** is self-contained and can be enabled or disabled per site without losing saved data, **Kit Snapshots**, or media.
 
 - **Brand Styles** — Edit the **Active Kit**'s 11-step **Color Ramp** (`10`–`98`, generated from the darkest shade) and global typography presets. Automatically captures a **Kit Snapshot** before applying changes so you can restore the previous state in one click.
-- **Minutes Uploader** — Adds an upload icon to the Elementor editor with a modal for formatting **Minutes** and Agendas into **Minutes Entries** ready to paste into an **Advanced Accordion**, plus Quick Media URL copying.
+- **Media Uploader** — Adds an upload icon to the Elementor editor with a single modal for copying uploaded media URLs and an **Uploading Minutes** toggle that formats **Minutes** (`Agenda | Packet | Minutes | Other`) into **Minutes Entries** ready to paste into an **Advanced Accordion**, plus an in-modal **Accordion Snippet** setup view.
 
 ## How to Download & Install
 
@@ -46,7 +46,7 @@ This outputs `dist/stg-toolkit.zip` (excluding docs, tests, and dev config).
 
 - **Brand Styles** — Go to **STG Toolkit → Brand Styles** to edit the **Active Kit**'s **Color Ramp** and typography presets, apply updates, or restore from a **Kit Snapshot**.
 - **Modules** — Go to **STG Toolkit → Modules** to toggle any **Module** on or off for the current site.
-- **Minutes Uploader** — Open a page in the Elementor editor and click the upload icon in the top bar (or the bottom-left fallback button if the top bar isn't available). Use it to format **Minutes** and Agendas as **Minutes Entries** for an **Advanced Accordion**, or copy a Quick Media URL.
+- **Media Uploader** — Open a page in the Elementor editor and click the upload icon in the top bar (or the bottom-left fallback button if the top bar isn't available). By default it copies uploaded media URLs immediately; flip **Uploading Minutes** on to format `Agenda`, `Packet`, `Minutes`, and custom `Other` documents as **Minutes Entries** for an **Advanced Accordion** and access the **Accordion Snippet** instructions.
 
 ## Adding or Removing Modules
 

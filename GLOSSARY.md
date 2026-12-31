@@ -1,6 +1,6 @@
 # STG Toolkit
 
-A modular WordPress plugin authored by STG that streamlines Elementor site branding and meeting minutes publishing across STG-built client sites.
+A modular WordPress plugin authored by STG that streamlines Elementor site branding, media uploads, and meeting minutes publishing across STG-built client sites.
 
 ## Language
 
@@ -24,12 +24,16 @@ _Avoid_: Color scale, color scheme, swatches
 A saved copy of the **Active Kit**'s global colors and typography taken before applying changes, allowing one-click restoration.
 _Avoid_: Backup, undo history, kit backup
 
+**Media Uploader**:
+The **STG Toolkit** **Module** inside the Elementor editor for copying uploaded media URLs and, when toggled on, formatting **Minutes** and copying the **Accordion Snippet**.
+_Avoid_: Minutes Uploader, Upload Icon
+
 **Minutes**:
-Uploaded meeting documents (Minutes and Agendas) published as date-formatted HTML links inside an **Advanced Accordion** on a site page.
+Uploaded meeting documents (`Agenda`, `Packet`, `Minutes`, and custom `Other` documents) published as date-formatted HTML links inside an **Advanced Accordion** on a site page.
 _Avoid_: Files, attachments, uploads
 
 **Minutes Entry**:
-A single formatted meeting line for one date (displaying month and day, optional meeting label, and accessible links for Minutes and/or Agenda) placed inside a year panel of an **Advanced Accordion**.
+A single formatted meeting line for one date (displaying month and day, optional meeting label, and accessible links ordered as `Agenda`, `Packet`, `Minutes`, then custom `Other` links) placed inside a year panel of an **Advanced Accordion**.
 _Avoid_: Minutes row, link item, accordion line
 
 **Advanced Accordion**:

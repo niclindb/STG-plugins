@@ -100,13 +100,7 @@ class Brand_Styles_Page {
 
 		$this->render_notices();
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$requested_ramp = isset( $_GET['ramp'] ) && \is_scalar( $_GET['ramp'] )
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			? \sanitize_text_field( (string) \wp_unslash( $_GET['ramp'] ) )
-			: null;
-
-		$state = $this->service->get_editor_state( $requested_ramp );
+		$state = $this->service->get_editor_state();
 
 		if ( ! $state['available'] ) {
 			echo '<div class="notice notice-warning inline"><p>'
@@ -242,29 +236,6 @@ class Brand_Styles_Page {
 			$base_hex = '#0F1724';
 		}
 
-		if ( \count( $ramps ) > 1 ) {
-			$base_url = \add_query_arg(
-				array(
-					'page' => 'stg-toolkit',
-					'tab'  => 'brand-styles',
-				),
-				\admin_url( 'admin.php' )
-			);
-			echo '<form method="get" action="' . \esc_url( \admin_url( 'admin.php' ) ) . '" class="stgtk-ramp-selector">';
-			echo '<input type="hidden" name="page" value="stg-toolkit" />';
-			echo '<input type="hidden" name="tab" value="brand-styles" />';
-			echo '<label for="stgtk-ramp-select"><strong>' . \esc_html__( 'Color Ramp:', 'stg-toolkit' ) . '</strong></label> ';
-			echo '<select id="stgtk-ramp-select" name="ramp" data-base-url="' . \esc_url( $base_url ) . '">';
-			foreach ( \array_keys( $ramps ) as $prefix ) {
-				echo '<option value="' . \esc_attr( $prefix ) . '"' . \selected( $prefix, $active_prefix, false ) . '>'
-					. \esc_html( $prefix )
-					. '</option>';
-			}
-			echo '</select> ';
-			echo '<noscript><button type="submit" class="button">' . \esc_html__( 'Switch', 'stg-toolkit' ) . '</button></noscript>';
-			echo '</form>';
-		}
-
 		echo '<form method="post" action="' . \esc_url( \admin_url( 'admin-post.php' ) ) . '" id="stgtk-color-ramp-form" data-ramp-prefix="' . \esc_attr( $active_prefix ) . '">';
 		echo '<input type="hidden" name="action" value="' . \esc_attr( self::SAVE_ACTION ) . '" />';
 		echo '<input type="hidden" name="stgtk_ramp_prefix" value="' . \esc_attr( $active_prefix ) . '" />';
@@ -332,7 +303,19 @@ class Brand_Styles_Page {
 			return;
 		}
 
-		$font_groups = $this->build_font_groups( $available_fonts, $presets );
+		$font_groups         = $this->build_font_groups( $available_fonts, $presets );
+		$font_groups_payload = array();
+		foreach ( $font_groups as $label => $fonts ) {
+			$font_groups_payload[] = array(
+				'label' => (string) $label,
+				'fonts' => \array_values( $fonts ),
+			);
+		}
+		$json_flags      = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+		$font_groups_raw = \function_exists( 'wp_json_encode' )
+			? \wp_json_encode( $font_groups_payload, $json_flags )
+			: \json_encode( $font_groups_payload, $json_flags );
+		$font_groups_json = \is_string( $font_groups_raw ) ? $font_groups_raw : '[]';
 
 		echo '<p class="description stgtk-fonts-intro">'
 			. \esc_html__( 'Assign a bulk Heading Font and Body Font across your Active Kit typography presets. Presets marked Unchanged ignore the bulk font pickers, while any explicit per-row Overrides still apply. Open Customize on any row for per-preset font, weight, or size tweaks.', 'stg-toolkit' )
@@ -341,22 +324,29 @@ class Brand_Styles_Page {
 		echo '<form method="post" action="' . \esc_url( \admin_url( 'admin-post.php' ) ) . '" id="stgtk-quick-fonts-form">';
 		echo '<input type="hidden" name="action" value="' . \esc_attr( self::SAVE_FONTS_ACTION ) . '" />';
 		\wp_nonce_field( self::SAVE_FONTS_NONCE_ACTION, self::SAVE_FONTS_NONCE_FIELD );
+		echo '<script type="application/json" id="stgtk-font-groups-data">' . $font_groups_json . '</script>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 
 		echo '<div class="stgtk-bulk-fonts">';
 		echo '<div class="stgtk-bulk-font-field">';
-		echo '<label for="stgtk-heading-font"><strong>' . \esc_html__( 'Heading Font', 'stg-toolkit' ) . '</strong></label>';
-		echo '<select id="stgtk-heading-font" name="stgtk_heading_font" class="stgtk-font-select">';
-		echo '<option value="">' . \esc_html__( '— Keep current —', 'stg-toolkit' ) . '</option>';
-		$this->render_font_optgroups( $font_groups );
-		echo '</select>';
+		echo '<label for="stgtk-heading-font-trigger"><strong>' . \esc_html__( 'Heading Font', 'stg-toolkit' ) . '</strong></label>';
+		$this->render_font_picker(
+			'stgtk_heading_font',
+			\__( '— Keep current —', 'stg-toolkit' ),
+			'stgtk-heading-font',
+			'',
+			'stgtk-heading-font-trigger'
+		);
 		echo '</div>';
 
 		echo '<div class="stgtk-bulk-font-field">';
-		echo '<label for="stgtk-body-font"><strong>' . \esc_html__( 'Body Font', 'stg-toolkit' ) . '</strong></label>';
-		echo '<select id="stgtk-body-font" name="stgtk_body_font" class="stgtk-font-select">';
-		echo '<option value="">' . \esc_html__( '— Keep current —', 'stg-toolkit' ) . '</option>';
-		$this->render_font_optgroups( $font_groups );
-		echo '</select>';
+		echo '<label for="stgtk-body-font-trigger"><strong>' . \esc_html__( 'Body Font', 'stg-toolkit' ) . '</strong></label>';
+		$this->render_font_picker(
+			'stgtk_body_font',
+			\__( '— Keep current —', 'stg-toolkit' ),
+			'stgtk-body-font',
+			'',
+			'stgtk-body-font-trigger'
+		);
 		echo '</div>';
 		echo '</div>';
 
@@ -429,13 +419,17 @@ class Brand_Styles_Page {
 			echo '<summary>' . \esc_html__( 'Customize', 'stg-toolkit' ) . ' <span class="stgtk-override-count" hidden="hidden"></span></summary>';
 			echo '<div class="stgtk-override-fields">';
 
-			echo '<label class="stgtk-override-label">';
-			echo '<span>' . \esc_html__( 'Font Family', 'stg-toolkit' ) . '</span>';
-			echo '<select name="' . \esc_attr( $field_prefix . '[font_family]' ) . '" class="stgtk-font-family-override">';
-			echo '<option value="">' . \esc_html__( '— Use role font —', 'stg-toolkit' ) . '</option>';
-			$this->render_font_optgroups( $font_groups );
-			echo '</select>';
-			echo '</label>';
+			$override_trigger_id = 'stgtk-font-override-' . \str_replace( ':', '-', $row_key ) . '-trigger';
+			echo '<div class="stgtk-override-label">';
+			echo '<label for="' . \esc_attr( $override_trigger_id ) . '">' . \esc_html__( 'Font Family', 'stg-toolkit' ) . '</label>';
+			$this->render_font_picker(
+				$field_prefix . '[font_family]',
+				\__( '— Use role font —', 'stg-toolkit' ),
+				'',
+				'stgtk-font-family-override',
+				$override_trigger_id
+			);
+			echo '</div>';
 
 			echo '<label class="stgtk-override-label">';
 			echo '<span>' . \esc_html__( 'Weight', 'stg-toolkit' ) . '</span>';
@@ -528,19 +522,39 @@ class Brand_Styles_Page {
 	}
 
 	/**
-	 * Render <optgroup> elements for grouped font selects.
+	 * Render a compact searchable font picker backed by a hidden form input.
 	 *
-	 * @param array<string, array<int, string>> $font_groups Labeled font lists.
+	 * @param string $name        Form field name for the hidden value input.
+	 * @param string $placeholder Default display label when no font is selected.
+	 * @param string $input_id    Optional HTML id for the hidden value input.
+	 * @param string $input_class Optional extra CSS class(es) for the hidden value input.
+	 * @param string $trigger_id  Optional HTML id for the trigger button.
 	 * @return void
 	 */
-	private function render_font_optgroups( array $font_groups ): void {
-		foreach ( $font_groups as $label => $fonts ) {
-			echo '<optgroup label="' . \esc_attr( $label ) . '">';
-			foreach ( $fonts as $font ) {
-				echo '<option value="' . \esc_attr( $font ) . '">' . \esc_html( $font ) . '</option>';
-			}
-			echo '</optgroup>';
-		}
+	private function render_font_picker(
+		string $name,
+		string $placeholder,
+		string $input_id = '',
+		string $input_class = '',
+		string $trigger_id = ''
+	): void {
+		$value_classes = \trim( 'stgtk-font-picker-value ' . $input_class );
+
+		echo '<div class="stgtk-font-picker" data-placeholder="' . \esc_attr( $placeholder ) . '">';
+		echo '<input type="hidden"'
+			. ( '' !== $input_id ? ' id="' . \esc_attr( $input_id ) . '"' : '' )
+			. ' name="' . \esc_attr( $name ) . '"'
+			. ' class="' . \esc_attr( $value_classes ) . '"'
+			. ' value="" />';
+		echo '<button type="button"'
+			. ( '' !== $trigger_id ? ' id="' . \esc_attr( $trigger_id ) . '"' : '' )
+			. ' class="stgtk-font-picker-trigger"'
+			. ' aria-haspopup="listbox"'
+			. ' aria-expanded="false">';
+		echo '<span class="stgtk-font-picker-label">' . \esc_html( $placeholder ) . '</span>';
+		echo '<span class="stgtk-font-picker-caret" aria-hidden="true"></span>';
+		echo '</button>';
+		echo '</div>';
 	}
 
 	/**

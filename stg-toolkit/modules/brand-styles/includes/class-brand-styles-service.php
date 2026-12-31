@@ -26,6 +26,13 @@ class Brand_Styles_Service {
 	private const KIT_COLOR_KEYS = array( 'custom_colors', 'system_colors' );
 
 	/**
+	 * Color Ramp prefixes excluded from Brand Styles (neutral ramps are not brand colors).
+	 *
+	 * @var string[]
+	 */
+	private const EXCLUDED_RAMP_PREFIXES = array( 'neutral', 'neutrals' );
+
+	/**
 	 * Kit typography buckets captured and restored in Kit Snapshots.
 	 *
 	 * @var string[]
@@ -465,6 +472,10 @@ class Brand_Styles_Service {
 				}
 
 				if ( null === $prefix || '' === $prefix || null === $step ) {
+					continue;
+				}
+
+				if ( \in_array( $prefix, self::EXCLUDED_RAMP_PREFIXES, true ) ) {
 					continue;
 				}
 

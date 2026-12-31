@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const AccordionHelper = require('../../stg-toolkit/modules/minutes-uploader/assets/accordion-helper-core.js');
+const AccordionHelper = require('../../stg-toolkit/modules/media-uploader/assets/accordion-helper-core.js');
 
 function stripTags(html) {
 	return String(html || '')
@@ -264,6 +264,32 @@ test('getAccordionSnippetHtml wraps style and script with exact CSS rules and va
 	assert.match(css, /\.minutes-accordion\s+\.month::after\s*\{/);
 	assert.match(css, /content:\s*"\\2014";/);
 	assert.match(css, /padding-left:\s*0\.75em;/);
+	assert.match(css, /\.minutes-accordion\s+a::after,/);
+	assert.match(css, /\.minutes-accordion\s+a\s+span::after,/);
+	assert.match(css, /\.minutes-accordion\s+a\[href\$="\.pdf"\]::after,/);
+	assert.match(css, /\.minutes-accordion\s+a\[target="_blank"\]::after\s*\{/);
+	assert.match(css, /content:\s*none\s*!important;/);
+	assert.match(css, /display:\s*none\s*!important;/);
+	assert.ok(!css.includes('.meeting-links'), 'Legacy .meeting-links selector must not appear');
+	const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+	const selectors = [];
+	const ruleRe = /([^{}]+)\{[^}]*\}/g;
+	let ruleMatch;
+	while ((ruleMatch = ruleRe.exec(cssWithoutComments)) !== null) {
+		for (const sel of ruleMatch[1].split(',')) {
+			const trimmed = sel.trim();
+			if (trimmed) {
+				selectors.push(trimmed);
+			}
+		}
+	}
+	assert.ok(selectors.length > 0, 'Expected CSS selectors in ACCORDION_CSS');
+	for (const sel of selectors) {
+		assert.ok(
+			sel.startsWith('.minutes-accordion '),
+			`Selector "${sel}" must be scoped to .minutes-accordion`
+		);
+	}
 	assert.equal(AccordionHelper.ACCORDION_CSS.trim(), css.trim());
 
 	const scriptMatch = snippet.match(/<script>([\s\S]*?)<\/script>/i);
@@ -469,4 +495,58 @@ test('repeated execution of enhanceMinutesAccordions is strictly idempotent', ()
 	const afterSecondRun = content.innerHTML;
 
 	assert.equal(afterSecondRun, afterFirstRun, 'Second run must produce identical innerHTML');
+});
+
+test('supports Packet links, missing Packet spans, and auto-tagging on Packet-only items', () => {
+	const packetBody = el('p', [], {
+		innerHTML: 'August 12 -- <a href="https://example.com/aug-pkt.pdf">Packet</a><br>September 9 -- Packet',
+	});
+	const packetItem = el('div', ['elementor-accordion-item'], {
+		children: [
+			el('div', ['elementor-tab-title'], { textContent: '2026 Packets' }),
+			el('div', ['elementor-tab-content'], { children: [packetBody] }),
+		],
+	});
+	const accordion = el('div', ['elementor-accordion'], { children: [packetItem] });
+
+	const doc = new FakeDocument([accordion]);
+	AccordionHelper.enhanceMinutesAccordions(doc);
+
+	assert.equal(packetItem.classList.contains('minutes-accordion'), true, 'Packet-only year-titled item must be auto-tagged');
+	assert.ok(
+		packetBody.innerHTML.includes('<span class="month"><span>August 12</span></span> <a href="https://example.com/aug-pkt.pdf" aria-label="Packet, August 12, 2026">Packet</a>'),
+		'Linked Packet must receive date span and aria-label'
+	);
+	assert.ok(
+		packetBody.innerHTML.includes('<span class="month"><span>September 9</span></span> <span class="missing">Packet</span>'),
+		'Unlinked Packet must be wrapped in .missing'
+	);
+});
+
+test('formats custom Other <Date> -- <Link> entries inside .minutes-accordion while leaving prose untouched', () => {
+	const otherBody = el('p', [], {
+		innerHTML: 'October 14 -- <a href="https://example.com/oct-notice.pdf">Notice</a>',
+	});
+	const proseOriginal = 'Visit our <a href="https://example.com/portal">resident portal</a> for updates.';
+	const proseBody = el('p', [], { innerHTML: proseOriginal });
+
+	const accordion = el('div', ['elementor-accordion', 'minutes-accordion'], {
+		children: [
+			el('div', ['elementor-accordion-item'], {
+				children: [
+					el('div', ['elementor-tab-title'], { textContent: '2026 Notices' }),
+					el('div', ['elementor-tab-content'], { children: [otherBody, proseBody] }),
+				],
+			}),
+		],
+	});
+
+	const doc = new FakeDocument([accordion]);
+	AccordionHelper.enhanceMinutesAccordions(doc);
+
+	assert.ok(
+		otherBody.innerHTML.includes('<span class="month"><span>October 14</span></span> <a href="https://example.com/oct-notice.pdf" aria-label="Notice, October 14, 2026">Notice</a>'),
+		'Custom Other link line inside .minutes-accordion must be formatted with .month and aria-label'
+	);
+	assert.equal(proseBody.innerHTML, proseOriginal, 'Non-date prose link inside .minutes-accordion must stay untouched');
 });

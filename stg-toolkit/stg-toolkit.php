@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       STG Toolkit
- * Description:       Modular Elementor site-branding and meeting minutes plugin.
+ * Description:       Modular Elementor site-branding, media upload, and meeting minutes plugin.
  * Version:           1.0.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
