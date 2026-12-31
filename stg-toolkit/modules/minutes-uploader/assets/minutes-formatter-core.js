@@ -1,0 +1,503 @@
+/**
+ * Pure date/type parser, Agenda pairer, and accessible HTML formatter
+ * for STG Toolkit Minutes Uploader.
+ *
+ * Works both in the browser (window.STGTK_MinutesFormatter) and in Node.js (module.exports).
+ */
+(function (root, factory) {
+	if (typeof module === 'object' && module.exports) {
+		module.exports = factory();
+	} else {
+		root.STGTK_MinutesFormatter = factory();
+	}
+}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+	'use strict';
+
+	var MONTH_NAMES = [
+		'January',
+		'February',
+		'March',
+		'April',
+		'May',
+		'June',
+		'July',
+		'August',
+		'September',
+		'October',
+		'November',
+		'December'
+	];
+
+	var MONTH_MAP = {
+		jan: 1,
+		january: 1,
+		feb: 2,
+		february: 2,
+		mar: 3,
+		march: 3,
+		apr: 4,
+		april: 4,
+		may: 5,
+		jun: 6,
+		june: 6,
+		jul: 7,
+		july: 7,
+		aug: 8,
+		august: 8,
+		sep: 9,
+		sept: 9,
+		september: 9,
+		oct: 10,
+		october: 10,
+		nov: 11,
+		november: 11,
+		dec: 12,
+		december: 12
+	};
+
+	var MONTH_TOKEN_PATTERN = '(january|february|march|april|may|june|july|august|september|sept|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)';
+	var YEAR_TOKEN_PATTERN = '((?:19|20)\\d{2}|\\d{2})';
+
+	var ISO_SEPARATED_RE = /(?:^|[^\d])((?:19|20)\d{2})[-_./\s]+(\d{1,2})[-_./\s]+(\d{1,2})(?=$|[^\d])/g;
+	var ISO_COMPACT_RE = /(?:^|[^\d])((?:19|20)\d{2})(\d{2})(\d{2})(?=$|[^\d])/g;
+	var MDY_MONTH_NAME_RE = new RegExp(
+		'(?:^|[^a-zA-Z])' + MONTH_TOKEN_PATTERN + '\\.?[-_.\\s,]*(\\d{1,2})(?:st|nd|rd|th)?[-_.\\s,]+' + YEAR_TOKEN_PATTERN + '(?=$|[^\\d])',
+		'gi'
+	);
+	var DMY_MONTH_NAME_RE = new RegExp(
+		'(?:^|[^\\d])(\\d{1,2})(?:st|nd|rd|th)?[-_.\\s,]+' + MONTH_TOKEN_PATTERN + '\\.?[-_.\\s,]+' + YEAR_TOKEN_PATTERN + '(?=$|[^\\d])',
+		'gi'
+	);
+	var US_NUMERIC_RE = /(?:^|[^\d])(\d{1,2})([-_./\s])(\d{1,2})\2((?:19|20)\d{2}|\d{2})(?=$|[^\d])/g;
+	var AGENDA_TOKEN_RE = /(?:^|[^a-zA-Z])agenda(?:[^a-zA-Z]|$)/i;
+
+	/**
+	 * Escape HTML special characters for safe interpolation into text and attributes.
+	 *
+	 * @param {*} value Raw value.
+	 * @returns {string}
+	 */
+	function escapeHtml(value) {
+		if (value === null || value === undefined) {
+			return '';
+		}
+		return String(value)
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#39;');
+	}
+
+	/**
+	 * Strip a trailing alphabetic file extension (e.g. .pdf, .docx) while leaving
+	 * numeric dot-separated date segments (e.g. 2026.01.14) intact.
+	 *
+	 * @param {string} filename Raw filename.
+	 * @returns {string}
+	 */
+	function stripExtension(filename) {
+		if (typeof filename !== 'string') {
+			return '';
+		}
+		return filename.trim().replace(/\.[a-zA-Z][a-zA-Z0-9]{0,7}$/, '');
+	}
+
+	/**
+	 * Extract a decoded basename from a file URL.
+	 *
+	 * @param {string} url Attachment URL.
+	 * @returns {string}
+	 */
+	function extractBasename(url) {
+		if (!url) {
+			return '';
+		}
+		var cleanPath = String(url).split(/[?#]/)[0];
+		var segments = cleanPath.split('/');
+		var last = segments[segments.length - 1] || '';
+		try {
+			return decodeURIComponent(last);
+		} catch (e) {
+			return last;
+		}
+	}
+
+	/**
+	 * Expand a 2- or 4-digit year string/number using pivot 00..69 -> 2000..2069, 70..99 -> 1970..1999.
+	 *
+	 * @param {string|number} rawYear Year token.
+	 * @returns {number}
+	 */
+	function normalizeYear(rawYear) {
+		var str = String(rawYear);
+		var num = parseInt(str, 10);
+		if (isNaN(num)) {
+			return NaN;
+		}
+		if (str.length <= 2) {
+			return num <= 69 ? 2000 + num : 1900 + num;
+		}
+		return num;
+	}
+
+	/**
+	 * Validate a real Gregorian calendar date with 1-indexed month.
+	 *
+	 * @param {number} year 4-digit year (1900..2099).
+	 * @param {number} month 1-indexed month (1..12).
+	 * @param {number} day 1-indexed day (1..31).
+	 * @returns {boolean}
+	 */
+	function isValidDate(year, month, day) {
+		if (
+			typeof year !== 'number' || typeof month !== 'number' || typeof day !== 'number' ||
+			!isFinite(year) || !isFinite(month) || !isFinite(day) ||
+			Math.floor(year) !== year || Math.floor(month) !== month || Math.floor(day) !== day
+		) {
+			return false;
+		}
+		if (year < 1900 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
+			return false;
+		}
+		var check = new Date(Date.UTC(year, month - 1, day));
+		return (
+			check.getUTCFullYear() === year &&
+			check.getUTCMonth() === month - 1 &&
+			check.getUTCDate() === day
+		);
+	}
+
+	/**
+	 * Return the first valid date match produced by a global RegExp.
+	 *
+	 * @param {RegExp} regex Global RegExp (reset before scanning).
+	 * @param {string} text Cleaned filename stem.
+	 * @param {Function} extractFn Maps regex match array to { year, month, day }.
+	 * @returns {{year: number, month: number, day: number}|null}
+	 */
+	function findValidMatch(regex, text, extractFn) {
+		regex.lastIndex = 0;
+		var match;
+		while ((match = regex.exec(text)) !== null) {
+			var candidate = extractFn(match);
+			if (candidate && isValidDate(candidate.year, candidate.month, candidate.day)) {
+				return candidate;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Detect document type from filename: 'Agenda' if filename contains
+	 * case-insensitive token 'agenda', otherwise defaults to 'Minutes'.
+	 *
+	 * @param {string} filename Attachment filename.
+	 * @returns {'Agenda'|'Minutes'}
+	 */
+	function detectDocType(filename) {
+		var stem = stripExtension(filename || '');
+		return AGENDA_TOKEN_RE.test(stem) ? 'Agenda' : 'Minutes';
+	}
+
+	/**
+	 * Parse a full calendar date ({ year, month, day }) from a filename.
+	 * Returns null when missing, partial (e.g. January-2026.pdf, 2026-01.pdf), or invalid (e.g. Feb 30).
+	 *
+	 * @param {string} filename Raw filename.
+	 * @returns {{year: number, month: number, day: number}|null}
+	 */
+	function parseDateFromFilename(filename) {
+		if (typeof filename !== 'string' || filename.trim() === '') {
+			return null;
+		}
+
+		var stem = stripExtension(filename);
+		if (!stem) {
+			return null;
+		}
+
+		return (
+			findValidMatch(ISO_SEPARATED_RE, stem, function (m) {
+				return {
+					year: parseInt(m[1], 10),
+					month: parseInt(m[2], 10),
+					day: parseInt(m[3], 10)
+				};
+			}) ||
+			findValidMatch(ISO_COMPACT_RE, stem, function (m) {
+				return {
+					year: parseInt(m[1], 10),
+					month: parseInt(m[2], 10),
+					day: parseInt(m[3], 10)
+				};
+			}) ||
+			findValidMatch(MDY_MONTH_NAME_RE, stem, function (m) {
+				return {
+					year: normalizeYear(m[3]),
+					month: MONTH_MAP[m[1].toLowerCase()],
+					day: parseInt(m[2], 10)
+				};
+			}) ||
+			findValidMatch(DMY_MONTH_NAME_RE, stem, function (m) {
+				return {
+					year: normalizeYear(m[3]),
+					month: MONTH_MAP[m[2].toLowerCase()],
+					day: parseInt(m[1], 10)
+				};
+			}) ||
+			findValidMatch(US_NUMERIC_RE, stem, function (m) {
+				return {
+					year: normalizeYear(m[4]),
+					month: parseInt(m[1], 10),
+					day: parseInt(m[3], 10)
+				};
+			})
+		);
+	}
+
+	/**
+	 * Parse a WordPress media attachment object into a normalized Minutes record.
+	 *
+	 * @param {{id?: number, filename?: string, title?: string, url?: string}} attachment Attachment record.
+	 * @returns {object}
+	 */
+	function parseAttachment(attachment) {
+		var data = attachment || {};
+		var url = typeof data.url === 'string' ? data.url : '';
+		var filename = '';
+		if (typeof data.filename === 'string' && data.filename.trim() !== '') {
+			filename = data.filename.trim();
+		} else {
+			filename = extractBasename(url);
+		}
+		var title = typeof data.title === 'string' ? data.title : '';
+		var parsed = parseDateFromFilename(filename);
+
+		return {
+			id: data.id !== undefined && data.id !== null ? data.id : 0,
+			filename: filename,
+			title: title,
+			url: url,
+			year: parsed ? parsed.year : null,
+			month: parsed ? parsed.month : null,
+			day: parsed ? parsed.day : null,
+			type: detectDocType(filename),
+			label: '',
+			needsDate: !parsed
+		};
+	}
+
+	/**
+	 * Format a visible Minutes date label strictly as 'Month Day'
+	 * (no year, no leading zero on day) plus optional ' (Label)'.
+	 *
+	 * @param {number} month 1-indexed month (1..12).
+	 * @param {number} day Day of month (1..31).
+	 * @param {string} [label] Optional meeting label (e.g. 'Special Meeting').
+	 * @returns {string}
+	 */
+	function formatDateLabel(month, day, label) {
+		var monthName = MONTH_NAMES[month - 1] || '';
+		var base = monthName + ' ' + String(Number(day));
+		var trimmed = typeof label === 'string' ? label.trim() : '';
+		return trimmed ? base + ' (' + trimmed + ')' : base;
+	}
+
+	/**
+	 * Format a full accessible date string such as 'January 14, 2026' or 'January 14, 2026 (Special Meeting)'.
+	 *
+	 * @param {number} year 4-digit year.
+	 * @param {number} month 1-indexed month.
+	 * @param {number} day Day of month.
+	 * @param {string} [label] Optional meeting label.
+	 * @returns {string}
+	 */
+	function formatFullDate(year, month, day, label) {
+		var monthName = MONTH_NAMES[month - 1] || '';
+		var base = monthName + ' ' + String(Number(day)) + ', ' + String(year);
+		var trimmed = typeof label === 'string' ? label.trim() : '';
+		return trimmed ? base + ' (' + trimmed + ')' : base;
+	}
+
+	/**
+	 * Return primary filename for stable sorting within identical date/label keys.
+	 *
+	 * @param {object} entry Paired Minutes Entry.
+	 * @returns {string}
+	 */
+	function getEntrySortFilename(entry) {
+		if (entry.minutes && entry.minutes.filename) {
+			return String(entry.minutes.filename).toLowerCase();
+		}
+		if (entry.agenda && entry.agenda.filename) {
+			return String(entry.agenda.filename).toLowerCase();
+		}
+		return '';
+	}
+
+	/**
+	 * Pair one Minutes + one Agenda sharing the same (year, month, day, normalizedLabel)
+	 * without dropping duplicate files on the same date, then sort chronologically ascending.
+	 *
+	 * Items with needsDate === true or invalid calendar dates are ignored.
+	 *
+	 * @param {Array<object>} items Parsed attachment items.
+	 * @returns {Array<{year: number, month: number, day: number, label: string, minutes: object|null, agenda: object|null}>}
+	 */
+	function pairAndSortEntries(items) {
+		if (!Array.isArray(items) || items.length === 0) {
+			return [];
+		}
+
+		var buckets = Object.create(null);
+		var bucketOrder = [];
+
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i];
+			if (!item || item.needsDate === true || !isValidDate(item.year, item.month, item.day)) {
+				continue;
+			}
+
+			var trimmedLabel = typeof item.label === 'string' ? item.label.trim() : '';
+			var normalizedLabel = trimmedLabel.toLowerCase();
+			var key = [item.year, item.month, item.day, normalizedLabel].join('|');
+
+			if (!buckets[key]) {
+				buckets[key] = {
+					year: item.year,
+					month: item.month,
+					day: item.day,
+					label: trimmedLabel,
+					minutesList: [],
+					agendaList: []
+				};
+				bucketOrder.push(key);
+			} else if (!buckets[key].label && trimmedLabel) {
+				buckets[key].label = trimmedLabel;
+			}
+
+			if (item.type === 'Agenda') {
+				buckets[key].agendaList.push(item);
+			} else {
+				buckets[key].minutesList.push(item);
+			}
+		}
+
+		var entries = [];
+		for (var j = 0; j < bucketOrder.length; j++) {
+			var bucket = buckets[bucketOrder[j]];
+			var pairCount = Math.max(bucket.minutesList.length, bucket.agendaList.length);
+			for (var k = 0; k < pairCount; k++) {
+				entries.push({
+					year: bucket.year,
+					month: bucket.month,
+					day: bucket.day,
+					label: bucket.label,
+					minutes: bucket.minutesList[k] || null,
+					agenda: bucket.agendaList[k] || null
+				});
+			}
+		}
+
+		entries.sort(function (a, b) {
+			if (a.year !== b.year) {
+				return a.year - b.year;
+			}
+			if (a.month !== b.month) {
+				return a.month - b.month;
+			}
+			if (a.day !== b.day) {
+				return a.day - b.day;
+			}
+			var labelA = (a.label || '').toLowerCase();
+			var labelB = (b.label || '').toLowerCase();
+			if (labelA !== labelB) {
+				return labelA < labelB ? -1 : 1;
+			}
+			var fileA = getEntrySortFilename(a);
+			var fileB = getEntrySortFilename(b);
+			if (fileA !== fileB) {
+				return fileA < fileB ? -1 : 1;
+			}
+			return 0;
+		});
+
+		return entries;
+	}
+
+	/**
+	 * Render a single accessible Minutes or Agenda anchor tag.
+	 *
+	 * @param {'Minutes'|'Agenda'} docType Document type.
+	 * @param {object} file Attachment item with url.
+	 * @param {object} entry Entry with year, month, day, label.
+	 * @returns {string}
+	 */
+	function renderLinkHtml(docType, file, entry) {
+		var href = escapeHtml(file && file.url ? file.url : '');
+		var ariaLabel = escapeHtml(docType + ', ' + formatFullDate(entry.year, entry.month, entry.day, entry.label));
+		return (
+			'<a href="' + href + '" target="_blank" rel="noopener" aria-label="' + ariaLabel + '">' +
+			'<span style="text-decoration: underline;">' + docType + '</span></a>'
+		);
+	}
+
+	/**
+	 * Render a single Minutes Entry using STG's exact accessible <div> HTML contract.
+	 *
+	 * @param {{year: number, month: number, day: number, label?: string, minutes?: object|null, agenda?: object|null}} entry Entry object.
+	 * @returns {string}
+	 */
+	function renderEntryHtml(entry) {
+		if (!entry || !isValidDate(entry.year, entry.month, entry.day)) {
+			return '';
+		}
+
+		var links = [];
+		if (entry.minutes) {
+			links.push(renderLinkHtml('Minutes', entry.minutes, entry));
+		}
+		if (entry.agenda) {
+			links.push(renderLinkHtml('Agenda', entry.agenda, entry));
+		}
+		if (links.length === 0) {
+			return '';
+		}
+
+		var dateLabel = escapeHtml(formatDateLabel(entry.month, entry.day, entry.label));
+		return '<div>' + dateLabel + ' -- ' + links.join(' | ') + '</div>';
+	}
+
+	/**
+	 * Pair, sort chronologically ascending, and render all valid items as flat HTML lines.
+	 *
+	 * @param {Array<object>} items Parsed attachment items.
+	 * @returns {string}
+	 */
+	function formatMinutesHtml(items) {
+		var entries = pairAndSortEntries(items);
+		var lines = [];
+		for (var i = 0; i < entries.length; i++) {
+			var line = renderEntryHtml(entries[i]);
+			if (line) {
+				lines.push(line);
+			}
+		}
+		return lines.join('\n');
+	}
+
+	return {
+		MONTH_NAMES: MONTH_NAMES,
+		escapeHtml: escapeHtml,
+		isValidDate: isValidDate,
+		detectDocType: detectDocType,
+		parseDateFromFilename: parseDateFromFilename,
+		parseAttachment: parseAttachment,
+		formatDateLabel: formatDateLabel,
+		formatFullDate: formatFullDate,
+		pairAndSortEntries: pairAndSortEntries,
+		renderEntryHtml: renderEntryHtml,
+		formatMinutesHtml: formatMinutesHtml
+	};
+}));
